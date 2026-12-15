@@ -183,7 +183,7 @@
         status(`正在封存第 ${i + 1} / ${photos.length} 张回忆照片...`);
         const path = `${shortId}/p${i}.webp`;
         await request(storage + 'diy-photos/' + path, blob, {
-          'Content-Type': blob.type, 'x-upsert': 'true'
+          'Content-Type': blob.type
         });
         space.photos.push({ id, title, caption, src: publicPhotos + path });
       }
