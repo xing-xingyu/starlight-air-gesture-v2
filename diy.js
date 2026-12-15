@@ -17,23 +17,31 @@
   const photos = [];
   const status = message => { byId('diyStatus').textContent = message; };
 
-  async function request(url, body, headers = {}) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 20000);
-    try {
-      const response = await fetch(url, {
-        method: body ? 'POST' : 'GET', body, signal: controller.signal,
-        headers: {
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: 'Bearer ' + SUPABASE_ANON_KEY,
-          ...headers
-        }
-      });
-      if (!response.ok) throw new Error('HTTP ' + response.status);
-      if (!body) return await response.json();
-    } finally {
-      clearTimeout(timer);
+  async function request(url, body, headers = {}, retries = 0) {
+    let lastError;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 25000);
+      try {
+        const response = await fetch(url, {
+          method: body ? 'POST' : 'GET', body, signal: controller.signal,
+          headers: {
+            apikey: SUPABASE_ANON_KEY,
+            Authorization: 'Bearer ' + SUPABASE_ANON_KEY,
+            ...headers
+          }
+        });
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        if (!body) return await response.json();
+        return;
+      } catch (err) {
+        lastError = err;
+        if (attempt < retries) await new Promise(r => setTimeout(r, 600 * (attempt + 1)));
+      } finally {
+        clearTimeout(timer);
+      }
     }
+    throw lastError;
   }
 
   function banner(main, sub) {
@@ -170,8 +178,11 @@
       title.focus();
       return;
     }
+    const rawTitle = title.value.trim();
+    const rawSub = subtitle.value.trim();
     const space = {
-      title: title.value.trim(), subtitle: subtitle.value.trim(),
+      title: (rawTitle || '送你一片专属的星海').slice(0, 30),
+      subtitle: rawSub.slice(0, 80),
       shape: shape.value, palette: palette.value, bgm: bgm.value, photos: []
     };
     const controls = studio.querySelectorAll('.diy-body input, select, .diy-item-del, #publishDiyBtn');
@@ -181,21 +192,23 @@
       const shortId = space.short_id = await unusedId();
       for (const [i, { id, title, caption, blob }] of photos.entries()) {
         status(`正在封存第 ${i + 1} / ${photos.length} 张回忆照片...`);
-        const path = `${shortId}/p${i}.webp`;
+        const ext = blob.type === 'image/jpeg' ? 'jpg' : 'webp';
+        const path = `${shortId}/p${i}.${ext}`;
         await request(storage + 'diy-photos/' + path, blob, {
-          'Content-Type': blob.type
-        });
-        space.photos.push({ id, title, caption, src: publicPhotos + path });
+          'Content-Type': blob.type || 'image/webp'
+        }, 2);
+        space.photos.push({ id, title: (title || '').slice(0, 30), caption: (caption || '').slice(0, 100), src: publicPhotos + path });
       }
       status('正在保存你的星海…');
-      await request(table, JSON.stringify(space), { 'Content-Type': 'application/json', Prefer: 'return=minimal' });
+      await request(table, JSON.stringify(space), { 'Content-Type': 'application/json', Prefer: 'return=minimal' }, 1);
       shareUrl.value = byId('openSharePreviewLink').href = location.origin + location.pathname + '?s=' + shortId;
       byId('shareCopyTip').textContent = '';
       modal.hidden = false;
       byId('copyShareUrlBtn').focus();
       status('专属链接已生成 ✨');
-    } catch {
-      status('这次没能生成链接，作品还在这里。请检查网络后重试。');
+    } catch (err) {
+      const reason = err?.message ? `（${err.message}）` : '';
+      status(`这次没能生成链接${reason}，作品还在这里，请重试一次。`);
     } finally {
       controls.forEach(control => control.disabled = false);
     }
