@@ -1545,7 +1545,42 @@ body.is-zen .tune-panel {
   margin-top: 0;
 }
 
+/* ✨ 纯粒子殿堂模式：彻底隐藏外圈照片、DIY 抽屉与抓图按钮，100% 聚焦中央 3D 粒子艺术品 */
+body.is-pure .photo-layer,
+body.is-pure .diy-studio,
+body.is-pure #grabBtn {
+  display: none !important;
+}
+
+body.is-pure .meta-row {
+  justify-content: center;
+  gap: 14px;
+}
+
 @media (max-width: 720px) {
+  .shape-row {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+
+  .shape-row::-webkit-scrollbar {
+    display: none;
+  }
+
+  .shape-row .chip-btn {
+    flex: 0 0 auto;
+  }
+}
+
+@media (max-width: 720px) {
+  .toast-banner {
+    top: calc(114px + env(safe-area-inset-top, 0px));
+  }
+
   .tune-panel {
     left: 10px;
     right: 10px;

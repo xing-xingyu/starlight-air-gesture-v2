@@ -17,7 +17,9 @@
     sakura: ['#ffc1d8', '#ff9666', '#fff2e6'],
     tangerine: ['#ffe8a3', '#ff7e33', '#ff5e6c']
   };
-  const names = ['tree', 'prince', 'fireworks', 'saturn', 'galaxy', 'heart', 'lotus', 'helix', 'orange'];
+  const names = ['tree', 'prince', 'butterfly', 'castle', 'landscape', 'moon', 'fireworks', 'saturn', 'galaxy', 'heart', 'lotus', 'helix', 'orange'];
+  const flashModes = ['off', 'diamond', 'aurora', 'party'];
+  const flashLabels = ['🌟 闪烁', '💎 钻石闪', '🌌 极光闪', '💥 星爆闪'];
   const points = new Float32Array(total * 4);
   const seeds = new Float32Array(total).map(() => random());
   const sparkle = new Float32Array(total).map(() => Number(random() < 0.095));
@@ -39,8 +41,13 @@
   const targetColor = new Float32Array(MAX_COUNT * 3);
   const colors = new Float32Array(MAX_COUNT * 3);
   const fireOrigin = new Float32Array(total * 4);
-  const defaults = { size: 1, glow: 1, spread: 0, speed: 1, breath: 1, trail: 0.35, sparkle: 1, bokeh: 1, musicReact: 0.85, nativeColor: true };
+  const defaults = {
+    size: 1, glow: 1, spread: 0, speed: 1, breath: 1, trail: 0.35, sparkle: 1, bokeh: 1,
+    musicReact: 0.85, nativeColor: true, flashMode: 'off', rainbow: 0, vortex: 0
+  };
   const params = { ...defaults };
+  let pureMode = false, vortexStart = -Infinity;
+  let butterfly = 0, butterflyStart = 0, landscape = 0, landscapeStart = 0;
   let effExpansion = 0, manualSpread = 0, nativeMix = 1, fire = 0, fireStart = 0, beatSmooth = 0;
   let dirty = false, generated = activeCount;
   const gold = [1.45, 1.12, 0.52], snow = [0.95, 0.98, 1.05], ice = [0.68, 1.02, 1.45];
@@ -61,6 +68,38 @@
     [-0.82, 0.18], [-0.63, 0.6], [-0.36, 0.82], [0.04, 0.72], [0.46, 0.79],
     [0.83, 0.56], [0.76, -0.07], [-0.64, -0.38], [0.52, -0.51]
   ];
+
+  const wingGold = [1.55, 1.25, 0.55], wingBlue = [0.35, 0.98, 1.60];
+  const wingPurple = [0.95, 0.52, 1.55], wingRose = [1.55, 0.48, 0.85];
+  const stone = [0.46, 0.60, 0.95], slate = [0.72, 0.76, 1.15], gilt = [1.62, 1.24, 0.54];
+  // Tower centres (x,z), eaves, spire height and cylinder radius.
+  const towers = [
+    [-0.56, -0.26, 0.27, 0.62, 0.115], [0.56, -0.26, 0.27, 0.62, 0.115],
+    [-0.40, 0.26, 0.045, 0.34, 0.11], [0.40, 0.26, 0.045, 0.34, 0.11],
+    [0, -0.09, 0.52, 0.91, 0.155]
+  ];
+  const river = [0.16, 0.62, 0.74], foothill = [0.12, 0.44, 0.42];
+  const jade = [0.28, 0.86, 0.62], sunrise = [1.52, 1.18, 0.52];
+  const moonGold = [1.52, 1.32, 0.92], filament = [1.15, 0.98, 0.68];
+  const lanterns = [
+    [-0.66, 0.53], [-0.41, 0.72], [-0.08, 0.43], [0.16, 0.60], [0.29, 0.07],
+    [0.51, 0.34], [0.74, 0.16], [0.58, -0.34], [0.06, -0.24]
+  ];
+  const craters = [[-0.43, 0.13, 0.075], [-0.27, -0.29, 0.10], [-0.46, -0.12, 0.045],
+    [-0.16, -0.45, 0.037], [-0.37, 0.32, 0.034], [-0.055, -0.39, 0.023]];
+  const bell = x => Math.exp(-x * x);
+  const partOf = i => (i * 37 + Math.floor(i / 100) * 17) % 100;
+  // Trace each wing from the leading edge to the trailing edge, then fan out from the thorax.
+  const forewing = [[0, 0.09], [0.20, 0.43], [0.53, 0.64], [0.86, 0.718],
+    [0.945, 0.61], [0.87, 0.36], [0.73, 0.14], [0.56, 0.01], [0.23, -0.02]];
+  const hindwing = [[0.17, 0.015], [0.50, 0.008], [0.70, -0.13], [0.65, -0.32],
+    [0.51, -0.44], [0.32, -0.51], [0.16, -0.40], [0.04, -0.17]];
+  function wingCurve(path, t, axis) {
+    const k = Math.floor(t), f = t - k;
+    const a = path[Math.max(0, k - 1)][axis], b = path[k][axis];
+    const c = path[k + 1][axis], d = path[Math.min(k + 2, path.length - 1)][axis];
+    return b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)));
+  }
 
   // Each block contains the same proportions. Growing a model only needs its new suffix.
   function generate(name, start = 0, limit = activeCount) {
@@ -86,8 +125,147 @@
       put(x + r * cos(a) - w * v * sin(a), y + r * sin(a) + w * v * cos(a),
         z + w * nz, color, 0.18 + 0.72 * u);
     }
+    function makeButterfly(part) {
+      const side = i % 2 ? 1 : -1;
+      if (part >= 88) {
+        const r = 0.77 + 0.32 * u;
+        put(r * cos(angle), 0.72 * r * sin(angle) + 0.12 * v, 0.39 * nz,
+          i % 3 ? wingBlue : wingGold, 0.27 + 0.41 * u, wingRose, 0.5 + v * 0.5);
+      } else if (part >= 85) {
+        const t = part === 87 ? 1 : u, width = t === 1 ? 0.012 : 0.003;
+        put(side * (0.015 + 0.14 * t ** 1.6) + width * nx, 0.18 + 0.20 * t - 0.035 * t ** 5 + width * v,
+          0.04 + 0.04 * sin(PI * t) + width * nz, wingGold, 0.36);
+      } else if (part >= 80) {
+        const r = (0.016 + 0.023 * bell((u - 0.75) * 9) + 0.009 * cos(42 * u)) * sin(PI * u) ** 0.4;
+        put(r * cos(angle), -0.35 + 0.56 * u, 0.036 + r * sin(angle), wingGold, 0.47, snow, u * u);
+      } else {
+        const upper = part < 48, path = upper ? forewing : hindwing;
+        const vein = part % 8 === 0, edge = part % 8 === 1;
+        const r = edge ? 0.985 + noise() * 0.012 : sqrt(u);
+        const s = vein ? (Math.floor(random() * 9) + 0.5) / 9 + noise() * 0.004 : random();
+        const t = (path.length - 1) * s;
+        const tail = upper ? 0 : bell((s - 0.61) / 0.035);
+        const scallop = 1 - 0.032 * sin(9 * PI * s) ** 2;
+        const x = 0.016 * (1 - r) + r * (wingCurve(path, t, 0) * scallop + 0.055 * tail);
+        const y = (upper ? 0.062 : -0.036) * (1 - r) + r * (wingCurve(path, t, 1) * scallop - 0.22 * tail);
+        const z = 0.115 * sin(PI * r) + r * (0.055 * cos(PI * s) + 0.016 * sin(18 * PI * s)) + noise() * 0.012;
+        const gleam = vein || (Math.abs(r - 0.87) < 0.023 && cos(18 * PI * s) > 0.32);
+        const mid = upper ? wingBlue : wingPurple;
+        if (gleam) put(side * x, y, z, wingGold, 0.64 + 0.36 * v);
+        else if (r < 0.5) put(side * x, y, z, wingGold, 0.56, mid, r * 2);
+        else if (r < 0.78) put(side * x, y, z, mid, 0.71, upper ? wingPurple : wingBlue, (r - 0.5) / 0.28);
+        else put(side * x, y, z, upper ? wingPurple : wingBlue, edge ? 0.86 : 0.55, wingRose, (r - 0.78) / 0.22);
+      }
+    }
+    function makeCastle(part) {
+      if (part < 14) {
+        const rim = part < 8, r = rim ? (i % 2 ? 0.84 : 0.77) : 0.82 * sqrt(u);
+        put(r * cos(angle), -0.59 + (rim ? 0.032 * (i % 2 ? -1 : 1) : 0.03 * v) - 0.115 * sin(angle) * r,
+          r * sin(angle) * 0.78, rim ? slate : stone, rim ? 0.53 : 0.38, gilt, rim ? 0.42 : 0);
+      } else if (part < 39) {
+        const side = i % 2 ? 1 : -1;
+        if (part < 33) {
+          const front = part < 28, x = front ? 0.47 * v : 0.47 * side;
+          const y = -0.56 + 0.72 * u, z = front ? 0.25 * side : 0.25 * v;
+          const opening = front && side > 0 && (x * x + y * y < 0.014 || (y < -0.22 && Math.abs(x) < 0.105));
+          put(x, y, z, stone, opening ? 0.055 : 0.29 + 0.18 * u, slate, u * 0.36);
+        } else {
+          const ridge = 1 - Math.abs(v);
+          put(0.47 * v, 0.16 + 0.205 * ridge, 0.28 * (2 * u - 1), slate, 0.55, ice, ridge);
+        }
+      } else if (part < 79) {
+        const [x, z, eave, top, radius] = towers[i % towers.length];
+        if (part < 59) {
+          const band = part >= 56;
+          const r = radius * (band ? 1.1 : 1);
+          const y = band ? eave - (i % 2) * 0.055 : (i % 5 === 4 ? 0.19 : -0.57) * (1 - u) + eave * u;
+          put(x + r * cos(angle), y, z + r * sin(angle), band ? slate : stone,
+            band ? 0.55 : 0.31 + 0.14 * sin(angle), ice, 0.35 * u);
+        } else if (part < 73) {
+          const t = sqrt(u), r = radius * 1.26 * t;
+          const rib = part >= 71, a = rib ? Math.round(angle * 4 / PI) * PI / 4 : angle;
+          put(x + r * cos(a), top + (eave - top) * t, z + r * sin(a),
+            rib ? gilt : slate, rib ? 0.44 : 0.51, violet, rib ? 0 : 0.35 * t);
+        } else if (part < 75) {
+          put(x + (i % 2 ? 0.034 * v : 0), top + 0.033 + (i % 2 ? 0 : 0.059 * v), z, gilt, 0.57);
+        } else {
+          const a = (Math.floor(random() * 7) + 0.25) * tau / 7 + v * 0.09;
+          const y = eave - 0.13 - (i % 5 === 4 ? 0 : Math.floor(random() * 3) * 0.168);
+          put(x + radius * cos(a), y + 0.068 * u, z + radius * sin(a), gilt, 0.84);
+        }
+      } else if (part < 87) {
+        const r = part < 82 ? 0.127 : 0.023 + 0.084 * Math.abs(cos(6 * angle));
+        put(r * cos(angle), 0.005 + r * sin(angle), 0.276 + 0.005 * v, gilt, 0.43, snow, 0.24 * u);
+      } else if (part < 94) {
+        const side = i % 2 ? 1 : -1, t = u * 1.55, frame = part < 92;
+        const r = frame ? 0.108 + 0.009 * v : 0.09 * random();
+        put(side * r * (1 - Math.max(0, t - 1) ** 2 / 0.55 ** 2), -0.565 + 0.228 * t, 0.283,
+          gilt, frame ? 0.61 : 0.26, amber, frame ? 0 : 0.8);
+      } else {
+        const row = Math.floor(random() * 4);
+        put((i % 2 ? 1 : -1) * (0.19 + 0.066 * (i % 3 === 0 ? 1 : 0) + 0.011 * v),
+          -0.445 + row * 0.153 + 0.065 * u, 0.261, gilt, 0.68);
+      }
+    }
+    function makeLandscape(part) {
+      if (part >= 72) {
+        // Shallow viewing angle keeps the water readable even with the camera level.
+        const ripple = part >= 94, k = i % 5;
+        const r = 0.045 + 0.033 * k;
+        const x = ripple ? 0.21 + r * cos(angle) + 0.003 * v : 1.05 * v;
+        const z = ripple ? 0.385 + 0.69 * r * sin(angle) : 0.015 + 0.565 * u;
+        const wave = sin(95 * z + 4 * sin(7 * x));
+        put(x, -0.36 - 0.42 * z + 0.009 * wave, z, ripple ? sunrise : river,
+          ripple ? 0.62 : 0.66 + 0.23 * wave, ice, ripple ? 0 : 0.19 * u);
+        return;
+      }
+      const layer = i % 3, x = 1.05 * v;
+      const offset = x + 0.16 * layer;
+      // Staggered Gaussian ridges with smaller folds and gullies on each face.
+      const ridge = 0.15 + 0.58 * bell((offset + 0.63) / 0.17) + 0.40 * bell((offset + 0.33) / 0.12)
+        + 0.91 * bell((offset - 0.06) / 0.21) + 0.46 * bell((offset - 0.42) / 0.12)
+        + 0.63 * bell((offset - 0.74) / 0.19) + 0.34 * bell((offset - 1.12) / 0.11);
+      const t = part < 7 ? 0.5 + noise() * 0.023 : u;
+      const z = -0.58 + 0.215 * layer + 0.21 * t;
+      const fold = 0.07 * sin(31 * x + 4 * t) + 0.047 * sin(56 * x - 3 * t) + 0.026 * cos(119 * x + t);
+      const h = bell((t - 0.5) / 0.29) * (1 - layer * 0.26);
+      const y = -0.36 - 0.31 * z + (ridge + fold) * h + 0.009 * noise();
+      const tint = clamp(h + fold + 0.12 * sin(22 * x), 0, 1);
+      if (tint < 0.7) put(x, y, z, foothill, 0.77, jade, tint / 0.7);
+      else put(x, y, z, jade, 0.85, sunrise, (tint - 0.7) / 0.3);
+    }
+    function makeMoon(part) {
+      if (part < 64) {
+        // Intersect a spherical shell with an offset circular cut. Taper both lips of the crescent.
+        let x, y, cut;
+        do {
+          const a = random() * tau, r = 0.62 * sqrt(random());
+          x = r * cos(a);
+          y = r * sin(a);
+          cut = (x - 0.28) ** 2 + (y - 0.13) ** 2 - 0.58 ** 2;
+        } while (cut < 0);
+        const z = sqrt(Math.max(0, 0.62 ** 2 - x * x - y * y)) * Math.min(1, sqrt(cut * 6));
+        let relief = 0.055 * sin(27 * x + 3 * cos(13 * y)) + 0.046 * cos(38 * y + 11 * x);
+        for (const [cx, cy, r] of craters) {
+          const d = ((x - cx) ** 2 + (y - cy) ** 2) / (r * r);
+          if (d < 1.35) relief += d < 0.82 ? -0.18 : 0.27;
+        }
+        const shade = clamp(0.43 - 0.34 * x + 0.31 * y + relief, 0.12, 0.95);
+        put(x - 0.12, y - 0.045, (i % 2 ? 0.61 : -0.61) * z,
+          honey, shade * 0.80, moonGold, clamp(shade + 0.28, 0, 1));
+      } else if (part < 86) {
+        const k = i % lanterns.length, [x, y] = lanterns[k];
+        const z = 0.16 * sin(1.9 * k), size = 0.051 + k % 3 * 0.017;
+        if (part < 73) put(x + 0.0015 * v, y + size + u * (0.89 - 0.15 * Math.abs(x) - y - size),
+          z, filament, 0.24);
+        else star(x, y, z, size, gilt);
+      } else {
+        ring(0.97 + noise() * (part < 96 ? 0.012 : 0.083), 0.36, 0.63,
+          moonGold, 0.52, -0.04, 0.009, ice, 0.5 + 0.5 * cos(angle));
+      }
+    }
     for (i = start; i < limit; i++) {
-      const part = (i * 37 + Math.floor(i / 100) * 17) % 100;
+      const part = partOf(i);
       angle = random() * tau;
       u = random();
       v = 2 * random() - 1;
@@ -179,6 +357,14 @@
           const k = i % 9;
           star(wishes[k][0], wishes[k][1], 0.21 * sin(k), 0.047 + k % 3 * 0.019, [1.5, 1.25, 0.72]);
         } else ring(0.92 + noise() * 0.016, 0.31, 0.67, gold, 0.65);
+      } else if (name === 'butterfly') {
+        makeButterfly(part);
+      } else if (name === 'castle') {
+        makeCastle(part);
+      } else if (name === 'landscape') {
+        makeLandscape(part);
+      } else if (name === 'moon') {
+        makeMoon(part);
       } else if (name === 'fireworks') {
         const k = i % 7, shell = shells[k];
         const ray = Math.floor(i / 7) % 233, a = ray * goldenAngle;
@@ -312,30 +498,64 @@
   const vertex = `
     attribute vec3 position, space, aColor;
     attribute vec4 aFireOrigin;
-    attribute float aMix, seed, aSparkle;
+    attribute float aMix, seed;
+    attribute vec2 aSparkle;
     uniform vec4 view, motion;
     uniform mat3 rotation;
     uniform float expansion, uSize, uBreath, uNative, uFire, uExposure, uSparkle, uBokeh, uBeat;
+    uniform float uButterfly, uLandscape, uRainbow, uVortex, uGain;
+    uniform mediump vec2 uFlash;
     uniform vec3 first, second, third;
     varying mediump vec3 color;
     varying mediump float light, flare;
+    vec3 spectrum(float phase) {
+      return 0.55 + 0.45 * cos(phase + vec3(0.0, 2.094, 4.188));
+    }
+    // Share the light field between the sculpture, background stars and burst particles.
+    void illuminate(vec3 pos) {
+      light *= uGain;
+      float phase = dot(pos, vec3(2.9, 3.7, -2.2)) - motion.x * 1.55;
+      if (uRainbow > 0.01) color = mix(color, spectrum(phase), uRainbow);
+      if (uFlash.x < 0.5) return;
+      if (uFlash.x > 1.5 && uFlash.x < 2.5) {
+        float crest = smoothstep(-0.35, 1.0, sin(phase));
+        color = mix(color, spectrum(phase + motion.x + 1.2), 0.43 * crest);
+        light *= 0.86 + 0.63 * crest * uFlash.y;
+        flare += 0.28 * crest * aSparkle.x;
+      } else {
+        float blink = 0.5 + 0.5 * sin(motion.x * (10.0 + seed * 15.0) + seed * 173.0);
+        float glint = pow(blink, 24.0) * uFlash.y;
+        if (uFlash.x < 1.5) {
+          flare = min(1.4, flare + glint * (0.32 + 0.78 * aSparkle.x));
+          light *= 0.88 + 0.24 * blink + 0.77 * glint;
+        } else {
+          float beat = pow(0.5 + 0.5 * cos(motion.x * 12.56637), 4.0);
+          float hit = clamp(beat + uBeat * 0.6, 0.0, 1.0);
+          color = mix(color, spectrum(phase + seed * 6.283), 0.36 + 0.42 * glint);
+          flare = clamp(flare + glint * (0.38 + 0.36 * hit), 0.0, 1.15);
+          light = clamp(light * (0.82 + hit * 0.53 + glint * 0.72), 0.0, 1.05);
+        }
+      }
+    }
     void main() {
       float time = motion.x;
       float phase = seed * 91.0;
       float pulse = sin(time * (0.8 + seed) + phase) * uBreath;
       float flash = 0.5 + 0.5 * sin(time * (6.0 + seed * 9.0) + phase);
-      flare = aSparkle * uSparkle * (0.18 + 0.82 * flash * flash * flash * flash);
+      flare = aSparkle.x * uSparkle * (0.18 + 0.82 * flash * flash * flash * flash);
       if (aMix < 0.0) {
         gl_Position = vec4(position.xy, 0.0, 1.0);
         if (aMix <= -3.0) {
-          gl_PointSize = position.z * view.w;
           light = -3.0 - aMix;
           flare = 0.0;
           color = vec3(1.0, 0.58 + light * 0.25, 0.19);
+          illuminate(vec3(position.xy, 0.0));
+          gl_PointSize = (position.z + flare * 4.0) * view.w;
         } else {
-          gl_PointSize = (1.4 + 3.2 * position.z + flare * 5.0) * view.w;
           light = (0.29 + pulse * 0.12) * (0.45 + seed);
           color = mix(vec3(0.72, 0.81, 1.0), first, 0.23);
+          illuminate(position);
+          gl_PointSize = (1.4 + 3.2 * position.z + flare * 5.0) * view.w;
         }
         return;
       }
@@ -343,6 +563,24 @@
       float tint = clamp(0.5 - pos.y * 0.36 + (seed - 0.5) * 0.57, 0.0, 1.0);
       vec3 dye = mix(mix(first, second, smoothstep(0.0, 0.5, tint)), third, smoothstep(0.5, 1.0, tint));
       color = mix(dye, aColor, 0.955 * uNative);
+      float part = aSparkle.y;
+      if (uButterfly > 0.0) {
+        if (part < 80.0) {
+          float span = smoothstep(0.03, 0.85, abs(pos.x));
+          float flap = sin(time * 3.1 - 0.34 * span * span) * 0.62 * span * uButterfly * sign(pos.x);
+          pos.xz = mat2(cos(flap), sin(flap), -sin(flap), cos(flap)) * pos.xz;
+        } else if (part >= 88.0) {
+          float a = time * (0.16 + 0.13 * seed);
+          pos.xy = mix(pos.xy, mat2(cos(a), sin(a), -sin(a), cos(a)) * pos.xy, uButterfly);
+          pos.z += 0.085 * sin(phase + time) * uButterfly;
+        }
+      }
+      if (uLandscape > 0.0 && part >= 72.0) {
+        float ripple = sin(pos.z * 85.0 + pos.x * 5.0 - time * 2.2);
+        pos.y += uLandscape * 0.009 * ripple;
+        pos.x += uLandscape * 0.014 * cos(phase + time * 0.8);
+        color *= 1.0 + 0.23 * ripple * uLandscape;
+      }
       float fade = 1.0;
       if (uFire > 0.0) {
         float t = fract(time * 0.34 + aFireOrigin.w);
@@ -360,17 +598,25 @@
       vec3 drift = vec3(sin(time + phase), cos(phase + time), sin(phase * 3.0 + time));
       pos += drift * (uBreath * 0.004 + 0.061 * wave);
       pos.y += uBreath * motion.w * radius * 0.034 * sin(time * 1.6 + pos.x * 4.0 + pos.z * 2.0);
-      pos = rotation * mix(pos, space + 0.018 * uBreath * drift, expansion);
+      pos = mix(pos, space + 0.018 * uBreath * drift, expansion);
+      if (uVortex > 0.0) {
+        float r = length(pos.xz);
+        float angle = (uVortex * 1.45) * (0.4 + r * 0.9) * sin(time * 0.9 + r);
+        pos.xz = mat2(cos(angle), sin(angle), -sin(angle), cos(angle)) * pos.xz;
+      }
+      pos = rotation * pos;
       float depth = 3.8 / max(0.15, 3.8 - pos.z);
       float blur = smoothstep(0.2, 1.1, abs(pos.z - 0.16)) * uBokeh;
       gl_Position = vec4(pos.xy * view.xy * depth * motion.z + vec2(0.0, view.z), 0.0, 1.0);
-      gl_PointSize = (2.4 + seed * 2.4 + blur * 1.5 + flare * 10.0) * min(depth, 1.7) * view.w * uSize;
       light = (0.57 + 0.115 * pulse + uBeat * 0.28 + flare * 0.42 + expansion * 0.3) * min(depth, 1.6)
         * (1.0 - min(0.75, blur * 0.48)) * aMix * fade * uExposure;
+      illuminate(pos);
+      gl_PointSize = (2.4 + seed * 2.4 + blur * 1.5 + flare * 10.0) * min(depth, 1.7) * view.w * uSize;
     }`;
   const fragment = `
     precision mediump float;
     uniform float uGlow;
+    uniform mediump vec2 uFlash;
     varying vec3 color;
     varying float light, flare;
     void main() {
@@ -380,7 +626,9 @@
       float halo = 0.24 * exp(-4.2 * dist);
       float rays = exp(-28.0 * min(offset.x, offset.y)) * flare * (1.0 - max(offset.x, offset.y));
       float glow = (core + uGlow * (halo + rays)) * (1.0 - smoothstep(0.55, 1.0, dist));
-      gl_FragColor = vec4(mix(color, vec3(1.0, 0.96, 0.88), core * 0.09), glow * light);
+      float alpha = glow * light;
+      if (uFlash.x > 2.5) alpha = clamp(alpha, 0.0, 0.84);
+      gl_FragColor = vec4(mix(color, vec3(1.0, 0.96, 0.88), core * 0.09), alpha);
     }`;
 
   const rgb = hex => hex.slice(1).match(/../g).map(pair => parseInt(pair, 16) / 255);
@@ -419,8 +667,14 @@
     }
     buffer(seeds, gl.STATIC_DRAW);
     attribute('seed', 1, 0, 0);
-    buffer(sparkle, gl.STATIC_DRAW);
-    attribute('aSparkle', 1, 0, 0);
+    // Pack the stable shape region with sparkle to stay at seven WebGL1 attributes.
+    const traits = new Float32Array(total * 2);
+    for (let i = 0; i < total; i++) {
+      traits[i * 2] = sparkle[i];
+      traits[i * 2 + 1] = partOf(i);
+    }
+    buffer(traits, gl.STATIC_DRAW);
+    attribute('aSparkle', 2, 0, 0);
     buffer(space, gl.STATIC_DRAW);
     attribute('space', 3, 0, 0);
     buffer(fireOrigin, gl.STATIC_DRAW);
@@ -434,7 +688,8 @@
     attribute('aMix', 1, 16, 12);
     const uniforms = {};
     for (const name of ['view', 'motion', 'rotation', 'expansion', 'first', 'second', 'third',
-      'uSize', 'uGlow', 'uBreath', 'uNative', 'uFire', 'uExposure', 'uSparkle', 'uBokeh', 'uBeat']) {
+      'uSize', 'uGlow', 'uBreath', 'uNative', 'uFire', 'uExposure', 'uSparkle', 'uBokeh', 'uBeat',
+      'uButterfly', 'uLandscape', 'uRainbow', 'uVortex', 'uFlash', 'uGain']) {
       uniforms[name] = gl.getUniformLocation(program, name);
     }
     // 电影级透明粒子拖尾残影衰减程序（保留底部星云与流星透明透出！）
@@ -512,6 +767,12 @@
       gl.uniform1f(uniforms.uSparkle, params.sparkle);
       gl.uniform1f(uniforms.uBokeh, params.bokeh);
       gl.uniform1f(uniforms.uBeat, beatSmooth);
+      gl.uniform1f(uniforms.uButterfly, butterfly);
+      gl.uniform1f(uniforms.uLandscape, landscape);
+      gl.uniform1f(uniforms.uRainbow, params.rainbow);
+      gl.uniform1f(uniforms.uVortex, currentVortex());
+      gl.uniform2f(uniforms.uFlash, flashModes.indexOf(params.flashMode), 1 + 0.2 * clamp(beatSmooth, 0, 1));
+      gl.uniform1f(uniforms.uGain, pureMode ? 1.12 : 1);
       gl.drawArrays(gl.POINTS, 0, activeCount);
       gl.drawArrays(gl.POINTS, MAX_COUNT, burst < 2.4 ? total - MAX_COUNT : stars);
       if (!checked) {
@@ -610,7 +871,7 @@
         const { horizontal, vertical, perspective } = project(x * factor + space[c] * expansion + pulse * 0.005,
           y * factor + space[c + 1] * expansion + wind * breath * 0.03 * sin(clock + x * 4), z * factor + space[c + 2] * expansion, magnify);
         const size = zoom * params.size * (3.6 + seed * 4) * Math.min(1.7, perspective) * (0.7 + 0.3 * params.glow);
-        context.globalAlpha = clamp((0.69 + pulse * 0.11) * weight * fade[group], 0, 1);
+        context.globalAlpha = clamp((0.69 + pulse * 0.11) * weight * fade[group] * (pureMode ? 1.12 : 1), 0, 1);
         const sx = tile % 32 * 16, sy = (tile >> 5) * 16;
         if (sparkle[index] && params.glow) {
           const ray = params.glow * size * (1 + sin(clock * 9 + seed * 90));
@@ -657,6 +918,8 @@
     origin.set(points.subarray(0, activeCount * 4));
     originColor.set(colors.subarray(0, activeCount * 3));
     fireStart = fire;
+    butterflyStart = butterfly;
+    landscapeStart = landscape;
     generated = activeCount;
     generate(name);
     shape = name;
@@ -674,8 +937,40 @@
   const toHex = channels => '#' + channels.map(n => Math.round(255 * clamp(n, 0, 1)).toString(16).padStart(2, '0')).join('');
   const sliders = {
     size: ['Size', 0.6, 2.4], glow: ['Glow', 0, 1.8], spread: ['Spread', 0, 1],
-    speed: ['Speed', 0, 2.5], breath: ['Breath', 0, 2]
+    speed: ['Speed', 0, 2.5], breath: ['Breath', 0, 2],
+    rainbow: ['Rainbow', 0, 1], vortex: ['Vortex', 0, 1.5]
   };
+  function updateModeButton(id, active, icon, label) {
+    const button = byId(id);
+    if (!button) return;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-pressed', String(active));
+    const glyph = button.querySelector('[aria-hidden="true"]');
+    if (glyph?.nextElementSibling) {
+      glyph.textContent = icon;
+      glyph.nextElementSibling.textContent = label;
+    } else button.textContent = icon + ' ' + label;
+  }
+  function setFlashMode(mode) {
+    const index = flashModes.indexOf(mode);
+    if (index < 0) return;
+    params.flashMode = mode;
+    assign('tuneFlashMode', 'value', mode);
+    const [icon, label] = flashLabels[index].split(' ');
+    updateModeButton('flashQuickBtn', index !== 0, icon, label);
+  }
+  function cycleFlashMode() {
+    setFlashMode(flashModes[(flashModes.indexOf(params.flashMode) + 1) % flashModes.length]);
+  }
+  function triggerVortex() {
+    vortexStart = performance.now();
+    play('burst');
+  }
+  function currentVortex() {
+    // Use wall time so a slow GPU or a hidden tab cannot stretch the 3.5 second pulse.
+    const t = (performance.now() - vortexStart) / 3500;
+    return params.vortex + (t < 1 ? 1.45 * sin(PI * t) ** 2 : 0);
+  }
   function prepareDensity(count) {
     if (count <= generated) return;
     generate(shape, generated, count);
@@ -726,6 +1021,7 @@
   }
 
   function setParams(values = {}) {
+    if (values.flashMode != null) setFlashMode(values.flashMode);
     for (const [key, [suffix, min, max]] of Object.entries(sliders)) {
       if (values[key] == null || !Number.isFinite(Number(values[key]))) continue;
       const value = params[key] = clamp(Number(values[key]), min, max);
@@ -753,6 +1049,7 @@
   }
 
   function resetTuning() {
+    vortexStart = -Infinity;
     setParams({ ...defaults, density: defaultCount, background: '#06070d', palette: 'gold' });
     assign('tuneCustomColor', 'value', '#f2a256');
     showToast('已恢复星海默认参数 ✨');
@@ -771,6 +1068,9 @@
   on('tuneCustomColor', 'input', event => setParams({ customColor: event.target.value }));
   on('tuneBgColor', 'input', event => setBackground(event.target.value));
   on('tuneDensity', 'change', event => setDensity(Number(event.target.value)));
+  on('flashQuickBtn', 'click', cycleFlashMode);
+  on('tuneFlashMode', 'change', event => setFlashMode(event.target.value));
+  on('vortexBtn', 'click', triggerVortex);
   on('tuneResetBtn', 'click', resetTuning);
   document.querySelectorAll('[data-bg]').forEach(button => button.onclick = () => setBackground(button.dataset.bg));
   setParams({ ...defaults, density: defaultCount });
@@ -869,19 +1169,51 @@
   let photos = [], cards = [], front = 0, focused = -1, previousFocus;
   const isPhotoFocused = () => focused >= 0;
 
+  function setPureMode(on) {
+    const changed = pureMode !== Boolean(on);
+    pureMode = Boolean(on);
+    if (pureMode) releasePhoto();
+    document.body.classList.toggle('is-pure', pureMode);
+    updateModeButton('pureModeBtn', pureMode, pureMode ? '🖼️' : '✨', pureMode ? '照片星海' : '纯粒子');
+    assign('tunePureMode', 'checked', pureMode);
+    if (layer) layer.hidden = pureMode;
+    if (!changed) return;
+    resize();
+    if (!pureMode) placePhotos(cameraZoom());
+    showToast(pureMode ? '✨ 已进入纯粒子殿堂模式（舞台放大 · 超级光效全开）' : '🖼️ 已切回 3D 照片星海模式');
+  }
+  on('pureModeBtn', 'click', () => setPureMode(!pureMode));
+  on('tunePureMode', 'change', event => setPureMode(event.target.checked));
+  setPureMode(false);
+
   function placePhotos(zoom) {
-    if (!cards.length) return;
+    if (pureMode || !cards.length) return;
+    const totalCards = cards.length;
+    const multiRing = totalCards > 12;
+    const densityScale = multiRing ? clamp(1 - (totalCards - 12) * 0.012, 0.74, 1) : 1;
     const expansion = effExpansion;
-    const radius = 0.94 * (1 + 1.3 * expansion);
+    const baseRadius = 0.94 * (1 + (multiRing ? 1.48 : 1.3) * expansion);
     let best = -Infinity;
     cards.forEach((card, index) => {
-      const phase = index * tau / cards.length + PI / 2;
-      const level = 0.39 * sin(phase * 2 + 0.5) + (index % 2 ? 0.23 : -0.23);
-      const up = level * (1 + expansion * 0.08) + 0.025 * sin(clock + phase);
+      let radius = baseRadius, phase, level;
+      if (multiRing) {
+        // 超过 12 张（如 30 张）时自动启用三层错落立体星河环，互不遮挡、层次绝美
+        const tier = index % 3;
+        const perTier = Math.ceil(totalCards / 3);
+        const slot = Math.floor(index / 3);
+        phase = (slot + tier * 0.34) * tau / perTier + PI / 2;
+        const tierY = tier === 0 ? 0.56 : tier === 1 ? 0.0 : -0.56;
+        level = tierY + 0.14 * sin(phase * 2 + tier * 1.4);
+        radius = baseRadius * (tier === 1 ? 1.08 : 0.94);
+      } else {
+        phase = index * tau / totalCards + PI / 2;
+        level = 0.39 * sin(phase * 2 + 0.5) + (index % 2 ? 0.23 : -0.23);
+      }
+      const up = level * (1 + expansion * 0.14) + 0.025 * sin(clock + phase);
       const { horizontal, vertical, perspective, back } = project(radius * cos(phase), up, radius * sin(phase), zoom);
       const depth = clamp(0.5 + back / (2 * radius), 0, 1);
-      const size = (0.62 + 0.5 * expansion) * Math.sqrt(perspective * smooth.zoom);
-      const tilt = 7 * sin(phase * 3 + clock * 0.32);
+      const size = (0.62 + 0.5 * expansion) * densityScale * Math.sqrt(perspective * smooth.zoom);
+      const tilt = 6.5 * sin(phase * 3 + clock * 0.32);
       card.style.transform = `translate3d(${horizontal / density}px, ${vertical / density}px, 0) translate(-50%, -50%) scale(${size}) rotateZ(${tilt}deg)`;
       card.style.opacity = 0.27 + 0.73 * depth ** 1.6;
       card.style.zIndex = Math.round(3000 + back * 1000);
@@ -903,7 +1235,7 @@
   }
 
   function openPhotoAt(index) {
-    if (!focus || !photos.length || !Number.isInteger(index)) return;
+    if (pureMode || !focus || !photos.length || !Number.isInteger(index)) return;
     if (!isPhotoFocused()) previousFocus = document.activeElement;
     focused = (index % photos.length + photos.length) % photos.length;
     const photo = photos[focused];
@@ -919,6 +1251,7 @@
   }
 
   function grabFrontPhoto() {
+    if (pureMode) return;
     if (!photos.length) return showToast('请先点击「DIY 定制」添加你的照片吧 ✨');
     if (!isPhotoFocused()) openPhotoAt(front);
   }
@@ -1007,6 +1340,11 @@
   window.StarlightEngine = {
     setExploded, toggleExploded, grabFrontPhoto, releasePhoto, openPhotoAt, isPhotoFocused, setAlbum, setCustomPhotos, toggleSound,
     setParams, setDensity, setBackground, resetTuning, resetView,
+    setPureMode, isPureMode: () => pureMode, setFlashMode, cycleFlashMode, getFlashMode: () => params.flashMode, triggerVortex,
+    getCameraSnapshot: () => ({
+      rotation, expansion: effExpansion, zoom: cameraZoom(), unit, center, width, height, density,
+      pureMode, flashMode: params.flashMode, rainbow: params.rainbow, vortex: currentVortex()
+    }),
     setShape, nextShape: () => setShape(names[(names.indexOf(shape) + 1) % names.length]),
     getShape: () => shape, setPalette, triggerBurst, setAutoOrbit, showToast,
     setGestureState(state) {
@@ -1075,7 +1413,7 @@
   }
 
   function cameraZoom() {
-    return smooth.zoom * smooth.spread * (1 + (galleryFit - 1) * effExpansion);
+    return smooth.zoom * smooth.spread * (1 + (galleryFit - 1) * effExpansion) * (pureMode ? 1.14 : 1);
   }
 
   let frameId, lastTime, wind = 0;
@@ -1090,6 +1428,8 @@
       morph = Math.min(1, morph + elapsed / 1.35);
       const ease = morph * morph * (3 - 2 * morph);
       fire = fireStart + (Number(shape === 'fireworks') - fireStart) * ease;
+      butterfly = butterflyStart + (Number(shape === 'butterfly') - butterflyStart) * ease;
+      landscape = landscapeStart + (Number(shape === 'landscape') - landscapeStart) * ease;
       for (let index = 0; index < activeCount * 3; index++) {
         colors[index] = originColor[index] + (targetColor[index] - originColor[index]) * ease;
       }

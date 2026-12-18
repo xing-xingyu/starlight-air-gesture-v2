@@ -6,7 +6,7 @@
   const table = SUPABASE_URL + '/rest/v1/starlight_diy_spaces';
   const storage = SUPABASE_URL + '/storage/v1/object/';
   const publicPhotos = storage + 'public/diy-photos/';
-  const limit = 12;
+  const limit = 30;
   const byId = id => document.getElementById(id);
   const engine = window.StarlightEngine, audio = window.StarlightAudio;
   const studio = byId('diyStudio'), toggle = byId('diyToggleBtn');
@@ -153,7 +153,7 @@
         }
       }
       const tips = [];
-      if (batch.length < files.length) tips.push('最多添加 12 张，已跳过多选的照片。');
+      if (batch.length < files.length) tips.push('最多添加 30 张，已跳过多选的照片。');
       if (failed) tips.push(`${failed} 张照片无法读取，请换成 JPG 或 PNG 试试。`);
       status(tips.join('') || '照片已加入星海，点「收起」就能预览 ✨');
     } finally {
@@ -190,15 +190,24 @@
     status('正在准备专属链接…');
     try {
       const shortId = space.short_id = await unusedId();
-      for (const [i, { id, title, caption, blob }] of photos.entries()) {
-        status(`正在封存第 ${i + 1} / ${photos.length} 张回忆照片...`);
-        const ext = blob.type === 'image/jpeg' ? 'jpg' : 'webp';
-        const path = `${shortId}/p${i}.${ext}`;
-        await request(storage + 'diy-photos/' + path, blob, {
-          'Content-Type': blob.type || 'image/webp'
-        }, 2);
-        space.photos.push({ id, title: (title || '').slice(0, 30), caption: (caption || '').slice(0, 100), src: publicPhotos + path });
-      }
+      const uploaded = new Array(photos.length);
+      let done = 0, cursor = 0;
+      const workerCount = Math.min(3, photos.length);
+      await Promise.all(Array.from({ length: workerCount }, async () => {
+        while (cursor < photos.length) {
+          const i = cursor++;
+          const { id, title: pTitle, caption: pCap, blob } = photos[i];
+          const ext = blob.type === 'image/jpeg' ? 'jpg' : 'webp';
+          const path = `${shortId}/p${i}.${ext}`;
+          await request(storage + 'diy-photos/' + path, blob, {
+            'Content-Type': blob.type || 'image/webp'
+          }, 2);
+          uploaded[i] = { id, title: (pTitle || '').slice(0, 30), caption: (pCap || '').slice(0, 100), src: publicPhotos + path };
+          done++;
+          status(`正在封存第 ${done} / ${photos.length} 张回忆照片...`);
+        }
+      }));
+      space.photos = uploaded;
       status('正在保存你的星海…');
       await request(table, JSON.stringify(space), { 'Content-Type': 'application/json', Prefer: 'return=minimal' }, 1);
       shareUrl.value = byId('openSharePreviewLink').href = location.origin + location.pathname + '?s=' + shortId;
