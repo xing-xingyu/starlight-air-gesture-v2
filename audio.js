@@ -50,6 +50,21 @@
   const ids = Object.keys(tracks);
   let track = ids[0], enabled = true;
   let ctx, master, music, sfx, room, timer, nextTime, step = 0;
+  let pulseEnergy = 0, pulseAt = 0;
+  function bumpPulse(amount) {
+    const now = performance.now();
+    const dt = Math.max(0, (now - pulseAt) / 1000);
+    pulseEnergy = Math.min(1.35, pulseEnergy * Math.exp(-dt * 3.8) + amount);
+    pulseAt = now;
+  }
+  function getPulse() {
+    if (!enabled || document.hidden) return 0;
+    const now = performance.now();
+    const dt = Math.max(0, (now - pulseAt) / 1000);
+    pulseEnergy *= Math.exp(-dt * 3.8);
+    pulseAt = now;
+    return pulseEnergy < 0.004 ? 0 : pulseEnergy;
+  }
 
   function gain(level, output) {
     const node = ctx.createGain();
@@ -162,6 +177,11 @@
       }
       if (lead) note(music, voice, lead, at + 0.012, harp ? 3.5 : 2.9, 0.084 * accent, 0.19);
     }
+    if (lead) {
+      bumpPulse(track === 'musicbox' ? 0.55 : 0.48);
+    } else if (!slot) {
+      bumpPulse(0.28);
+    }
     step = (step + 1) % (beats * melody.length);
     return 30 / bpm;
   }
@@ -253,9 +273,10 @@
     });
   }
   window.StarlightAudio = {
-    unlock, setTrack, nextTrack, getTrack: () => track,
+    unlock, setTrack, nextTrack, getTrack: () => track, getPulse,
     setEnabled, toggle: () => setEnabled(!enabled), isEnabled: () => enabled,
     playBloom() {
+      bumpPulse(0.95);
       sweep('string', [48,55,60,64,67,72,76,79,84], 0.065, 2.2, 0.075);
       sweep('string', [57,62,67,69,74,79,81,86], 0.079, 1.8, 0.046, 0.095, -0.65);
       sweep('air', [91,88,96,93,100], 0.113, 1.3, 0.034, 0.38, 0.8);

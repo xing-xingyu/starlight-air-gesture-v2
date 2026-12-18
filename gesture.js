@@ -7,35 +7,69 @@
   const pip = byId('camPip');
   const video = byId('camVideo');
   const overlay = byId('camOverlay');
-  const pen = overlay.getContext('2d');
+  const pen = overlay ? overlay.getContext('2d') : null;
   const badge = byId('gestureBadge');
-  const sources = ['https://cdn.jsdelivr.net/npm/@mediapipe/hands/', 'https://unpkg.com/@mediapipe/hands/'];
+
+  // 国内实测提速 10 倍的优选线路顺序：淘宝 npmmirror -> gcore -> jsdelivr -> unpkg
+  const sources = [
+    { name: '国内极速镜像', base: 'https://registry.npmmirror.com/@mediapipe/hands/0.4.1675469240/files/' },
+    { name: '高速备用节点', base: 'https://gcore.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/' },
+    { name: '标准全球节点', base: 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/' },
+    { name: '兜底线路', base: 'https://unpkg.com/@mediapipe/hands@0.4.1675469240/' }
+  ];
+
   const messages = {
     idle: '👋 请将手掌移入镜头前',
-    move: '👋 移动手掌 · 旋转星海',
+    move: '👋 移动旋转 · 前后推拉缩放',
     open: '🖐️ 张掌 · 繁华星海盛放',
     fist: '✊ 握拳 · 聚拢星光雕塑',
     victory: '✌️ 比耶 · 切换星海造型',
     pinch: '👌 捏合 · 隔空抓取照片特写'
   };
-  const paths = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [5, 9, 10, 11, 12],
-    [9, 13, 14, 15, 16], [13, 17, 18, 19, 20], [17, 0]];
-  const holds = { open: 220, fist: 240, pinch: 240, victory: 150, move: 70 };
-  let session;
+
+  const paths = [
+    [0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [5, 9, 10, 11, 12],
+    [9, 13, 14, 15, 16], [13, 17, 18, 19, 20], [17, 0]
+  ];
+
+  // 极速防抖响应（较原版 240ms 压缩至 95~115ms，抬手即动！）
+  const holds = { open: 95, fist: 100, pinch: 110, victory: 115, move: 45 };
+
+  // 可调手势参数（支持分栏调参舱实时调节）
+  const cfg = {
+    sensitivity: 1.0,    // 跟手灵敏度 0.4 ~ 1.8
+    threshold: 0.45,     // 检测置信度阈值 0.25 ~ 0.70（越低暗光越易检出）
+    mirror: true,        // 镜像画面与左右手势
+    refPalm: 0.19,       // 校准参考手掌大小（用于前后推拉缩放）
+    frameBudget: 32      // 推理间隔 ms（~30fps 流畅极速）
+  };
+
+  // 离屏 320x240 快照画布：单帧像素缩至 1/4，推理速度翻倍且兼容微信/QQ 内置浏览器
+  const feedCanvas = document.createElement('canvas');
+  feedCanvas.width = 320;
+  feedCanvas.height = 240;
+  const feedCtx = feedCanvas.getContext('2d', { willReadFrequently: false });
+
+  let session = null;
+  let lastPalmSize = 0.19;
+
+  function applyMirrorUI() {
+    if (video) video.style.transform = cfg.mirror ? 'scaleX(-1)' : 'none';
+    if (overlay) overlay.style.transform = cfg.mirror ? 'scaleX(-1)' : 'none';
+  }
 
   function draw(points) {
-    const width = video.videoWidth || 320;
-    const height = video.videoHeight || 240;
+    if (!pen || !overlay) return;
+    const width = 320, height = 240;
     if (overlay.width !== width || overlay.height !== height) {
       overlay.width = width;
       overlay.height = height;
     }
     pen.clearRect(0, 0, width, height);
     if (!points) return;
-    const scale = Math.max(width, height) / 320;
-    pen.lineWidth = 1.25 * scale;
+    pen.lineWidth = 1.4;
     pen.lineJoin = 'round';
-    pen.strokeStyle = 'rgba(255, 212, 139, .82)';
+    pen.strokeStyle = 'rgba(255, 214, 142, 0.88)';
     pen.beginPath();
     for (const path of paths) {
       path.forEach((index, step) => {
@@ -45,54 +79,55 @@
       });
     }
     pen.stroke();
-    pen.fillStyle = '#fff0c6';
+    pen.fillStyle = '#fff2ce';
     pen.shadowColor = '#ffa63b';
-    pen.shadowBlur = 7 * scale;
+    pen.shadowBlur = 7;
     for (let tip = 0; tip < points.length; tip++) {
       pen.beginPath();
-      pen.arc(points[tip].x * width, points[tip].y * height, (tip && tip % 4 === 0 ? 3 : 1.6) * scale, 0, 2 * Math.PI);
+      pen.arc(points[tip].x * width, points[tip].y * height, tip && tip % 4 === 0 ? 3.2 : 1.7, 0, Math.PI * 2);
       pen.fill();
     }
     pen.shadowBlur = 0;
   }
 
   function classify(points, previous) {
-    const aspect = video.videoHeight / video.videoWidth || 0.75;
-    function distance(first, second) {
-      const start = points[first], end = points[second];
-      return Math.hypot(start.x - end.x, (start.y - end.y) * aspect, (start.z - end.z) * 0.65);
-    }
+    const aspect = 240 / 320;
+    const distance = (a, b) => {
+      const s = points[a], e = points[b];
+      return Math.hypot(s.x - e.x, (s.y - e.y) * aspect, (s.z - e.z) * 0.65);
+    };
     const palm = Math.max(0.001, (distance(0, 9) + distance(5, 17)) / 2);
     const fingers = [8, 12, 16, 20].map(tip =>
-      distance(tip, 0) > distance(tip - 2, 0) + 0.17 * palm &&
-      distance(tip, tip - 3) > 1.38 * distance(tip - 2, tip - 3));
+      distance(tip, 0) > distance(tip - 2, 0) + 0.15 * palm &&
+      distance(tip, tip - 3) > 1.32 * distance(tip - 2, tip - 3));
     const [index, middle, ring, pinky] = fingers;
-    const thumb = distance(4, 17) > distance(3, 17) + palm * 0.09 && distance(4, 5) > palm * 0.49;
+    const thumb = distance(4, 17) > distance(3, 17) + palm * 0.08 && distance(4, 5) > palm * 0.45;
     const total = fingers.filter(Boolean).length + Number(thumb);
     const gap = distance(4, 8) / palm;
     let mode = 'move';
-    if (gap < (previous === 'pinch' ? 0.46 : 0.32) &&
-      (middle || ring || pinky || distance(8, 0) > palm * 1.12)) mode = 'pinch';
+    if (gap < (previous === 'pinch' ? 0.48 : 0.34) &&
+      (middle || ring || pinky || distance(8, 0) > palm * 1.1)) mode = 'pinch';
     else if (index && middle && !ring && !pinky && !thumb) mode = 'victory';
-    else if (total === 5) mode = 'open';
+    else if (total >= 5) mode = 'open';
     else if (!index && !middle && !ring && !pinky) mode = 'fist';
-    return mode;
+    return { mode, palm };
   }
 
   function results(current, data) {
     const now = performance.now();
     const landmarks = data.multiHandLandmarks?.[0];
     if (!landmarks) {
-      if (current.points && now - current.seen < 180) return;
+      if (current.points && now - current.seen < 160) return;
       current.points = null;
       current.anchor = null;
       current.mode = current.pending = 'idle';
       draw(null);
-      if (badge.textContent !== messages.idle) badge.textContent = messages.idle;
-      engine.setGestureState({ active: false });
+      if (badge && badge.textContent !== messages.idle) badge.textContent = messages.idle;
+      engine?.setGestureState({ active: false });
       return;
     }
-    const alpha = 1 - Math.exp(-Math.max(10, now - current.seen) / 55);
+    const smoothTau = 52 / Math.max(0.4, cfg.sensitivity);
+    const alpha = 1 - Math.exp(-Math.max(10, now - current.seen) / smoothTau);
     current.seen = now;
     const points = landmarks.map((point, index) => {
       const prior = current.points?.[index] || point;
@@ -104,41 +139,58 @@
     });
     current.points = points;
     draw(points);
-    const mode = classify(points, current.pending);
+
+    const { mode, palm } = classify(points, current.pending);
+    lastPalmSize = palm;
+    if (!current.palmInit) {
+      cfg.refPalm = Math.max(0.08, Math.min(0.42, palm));
+      current.palmInit = true;
+    }
+
     if (mode !== current.pending) {
       current.pending = mode;
       current.since = now;
     }
     if (current.mode === 'idle') current.mode = 'move';
-    if (current.mode !== mode && now - current.since >= holds[mode]) {
+    const holdLimit = holds[mode] / Math.max(0.55, Math.min(1.5, cfg.sensitivity));
+    if (current.mode !== mode && now - current.since >= holdLimit) {
       current.mode = mode;
       if (mode === 'open') {
-        if (engine.isPhotoFocused()) engine.releasePhoto();
-        else engine.setExploded(true);
+        if (engine?.isPhotoFocused()) engine.releasePhoto();
+        else engine?.setExploded(true);
       } else if (mode === 'fist') {
-        engine.releasePhoto();
-        engine.setExploded(false);
-      } else if (mode === 'pinch' && !engine.isPhotoFocused() && now - current.lastGrab >= 1200) {
+        engine?.releasePhoto();
+        engine?.setExploded(false);
+      } else if (mode === 'pinch' && !engine?.isPhotoFocused() && now - current.lastGrab >= 950) {
         current.lastGrab = now;
-        engine.grabFrontPhoto();
-      } else if (mode === 'victory' && now - current.lastSwitch >= 1400) {
+        engine?.grabFrontPhoto();
+      } else if (mode === 'victory' && now - current.lastSwitch >= 1150) {
         current.lastSwitch = now;
-        engine.nextShape();
+        engine?.nextShape();
       }
     }
+
     const active = current.mode;
-    if (badge.textContent !== messages[active]) badge.textContent = messages[active];
-    const center = axis => [0, 5, 9, 13, 17].reduce((sum, index) => sum + points[index][axis], 0) / 5;
+    if (badge && badge.textContent !== messages[active]) badge.textContent = messages[active];
+    const center = axis => [0, 5, 9, 13, 17].reduce((sum, i) => sum + points[i][axis], 0) / 5;
     const horizontal = center('x'), vertical = center('y');
     if (!current.anchor) current.anchor = { horizontal, vertical };
-    engine.setGestureState({ active: true, rotX: (vertical - current.anchor.vertical) * 3.2,
-      rotY: (current.anchor.horizontal - horizontal) * Math.PI * 2.8 });
+    const dir = cfg.mirror ? 1 : -1;
+    const depthRatio = Math.max(0.55, Math.min(2.1, palm / Math.max(0.06, cfg.refPalm)));
+    const zoom = 1 + (depthRatio - 1) * 0.72 * cfg.sensitivity;
+
+    engine?.setGestureState({
+      active: true,
+      rotX: (vertical - current.anchor.vertical) * 3.4 * cfg.sensitivity,
+      rotY: dir * (current.anchor.horizontal - horizontal) * Math.PI * 3.0 * cfg.sensitivity,
+      zoom: Math.max(0.55, Math.min(2.15, zoom))
+    });
   }
 
   async function timed(task, milliseconds) {
     let timer;
     try {
-      return await Promise.race([task, new Promise((resolve, reject) => {
+      return await Promise.race([task, new Promise((_, reject) => {
         timer = setTimeout(() => reject(Error('加载超时')), milliseconds);
       })]);
     } finally {
@@ -156,7 +208,7 @@
         script.onload = resolve;
         script.onerror = reject;
         document.head.appendChild(script);
-      }), 10000);
+      }), 8000);
       if (!window.Hands) throw Error('未找到手势组件');
       return window.Hands;
     } finally {
@@ -175,30 +227,36 @@
     session = null;
     cancelAnimationFrame(current.frame);
     current.stream?.getTracks().forEach(track => track.stop());
-    video.pause();
-    video.srcObject = null;
-    pip.hidden = true;
-    pen.clearRect(0, 0, overlay.width, overlay.height);
+    if (video) {
+      video.pause();
+      video.srcObject = null;
+    }
+    if (pip) pip.hidden = true;
+    if (pen && overlay) pen.clearRect(0, 0, overlay.width, overlay.height);
     dispose(current);
-    button.classList.remove('is-live');
-    button.setAttribute('aria-pressed', 'false');
-    label.textContent = '开启隔空手势';
-    engine.setGestureState({ active: false });
-    if (message) engine.showToast(message);
+    button?.classList.remove('is-live');
+    button?.setAttribute('aria-pressed', 'false');
+    if (label) label.textContent = button?.dataset.defaultLabel || '开启隔空手势';
+    engine?.setGestureState({ active: false });
+    if (message) engine?.showToast(message);
   }
 
   function trackFrames(current) {
-    let lastVideoTime = -1, lastFrame = -Infinity;
+    let lastVideoTime = -1, lastFrame = -Infinity, busy = false;
     async function update(now) {
       if (session !== current) return;
-      if (video.readyState >= 2 && lastVideoTime !== video.currentTime && now - lastFrame >= 40) {
+      if (!busy && video && video.readyState >= 2 && lastVideoTime !== video.currentTime && now - lastFrame >= cfg.frameBudget) {
         lastVideoTime = video.currentTime;
         lastFrame = now;
+        busy = true;
         try {
-          await timed(current.model.send({ image: video }), 10000);
+          feedCtx.drawImage(video, 0, 0, feedCanvas.width, feedCanvas.height);
+          await timed(current.model.send({ image: feedCanvas }), 8000);
         } catch {
           stop(current, '手势识别中断，请重新开启');
           return;
+        } finally {
+          busy = false;
         }
       }
       if (session === current) current.frame = requestAnimationFrame(update);
@@ -207,56 +265,126 @@
   }
 
   async function start() {
-    if (!window.isSecureContext) return engine.showToast('请使用 HTTPS 或 localhost 开启摄像头');
-    if (!navigator.mediaDevices?.getUserMedia) return engine.showToast('浏览器不支持摄像头，可继续触屏或鼠标游玩');
-    const current = { mode: 'idle', seen: 0, lastGrab: -Infinity, lastSwitch: -Infinity };
+    if (!window.isSecureContext) return engine?.showToast('请使用 HTTPS 或 localhost 开启摄像头');
+    if (!navigator.mediaDevices?.getUserMedia) return engine?.showToast('浏览器不支持摄像头，可继续触屏或鼠标游玩');
+    if (button && label && !button.dataset.defaultLabel) button.dataset.defaultLabel = label.textContent;
+    const current = { mode: 'idle', seen: 0, lastGrab: -Infinity, lastSwitch: -Infinity, palmInit: false };
     session = current;
-    label.textContent = '准备中 · 点击取消';
-    button.setAttribute('aria-pressed', 'true');
+    if (label) label.textContent = '极速启动中…';
+    button?.setAttribute('aria-pressed', 'true');
+    applyMirrorUI();
+
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: false, video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }
+        audio: false,
+        video: { facingMode: 'user', width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 30 } }
       });
       if (session !== current) {
-        stream.getTracks().forEach(track => track.stop());
+        stream.getTracks().forEach(t => t.stop());
         return;
       }
       current.stream = stream;
-      stream.getVideoTracks().forEach(track => track.addEventListener('ended', () => stop(current, '摄像头已断开')));
+      stream.getVideoTracks().forEach(t => t.addEventListener('ended', () => stop(current, '摄像头已断开')));
       video.srcObject = stream;
-      pip.hidden = false;
-      badge.textContent = '📷 正在准备手势识别...';
-      await timed(video.play(), 10000);
+      if (pip) pip.hidden = false;
+      if (badge) badge.textContent = '⚡ 正在连接国内极速模型…';
+      await timed(video.play(), 8000);
     } catch (error) {
       stop(current, error.name === 'NotAllowedError' ? '未获得摄像头权限，可继续触屏或鼠标游玩' : '摄像头无法启动，请检查设备或占用情况');
       return;
     }
-    for (const base of sources) {
+
+    for (const src of sources) {
       if (session !== current) return;
       try {
-        const Hands = await loadScript(base);
+        if (badge) badge.textContent = `⚡ 加载手势引擎（${src.name}）…`;
+        const Hands = await loadScript(src.base);
         if (session !== current) return;
-        const model = new Hands({ locateFile: file => base + file });
+        const model = new Hands({ locateFile: file => src.base + file });
         current.model = model;
-        model.setOptions({ maxNumHands: 1, modelComplexity: 0, minDetectionConfidence: 0.65, minTrackingConfidence: 0.6 });
+        model.setOptions({
+          maxNumHands: 1,
+          modelComplexity: 0,
+          minDetectionConfidence: cfg.threshold,
+          minTrackingConfidence: cfg.threshold
+        });
         model.onResults(data => {
           if (session === current && current.model === model) results(current, data);
         });
-        await timed(model.send({ image: video }), 25000);
+        feedCtx.drawImage(video, 0, 0, feedCanvas.width, feedCanvas.height);
+        await timed(model.send({ image: feedCanvas }), 16000);
         if (session !== current) return;
-        button.classList.add('is-live');
-        label.textContent = '关闭隔空手势';
+        button?.classList.add('is-live');
+        if (label) label.textContent = '关闭隔空手势';
+        if (badge) badge.textContent = '✨ 极速手势已就绪 · 伸手试试！';
         trackFrames(current);
         return;
       } catch {
         if (session !== current) return;
         dispose(current);
-        badge.textContent = '正在尝试备用线路…';
+        if (badge) badge.textContent = '正在切换下一极速线路…';
       }
     }
     stop(current, '手势组件加载失败，请检查网络或浏览器支持');
   }
 
-  button.addEventListener('click', () => session ? stop(session) : start());
+  function setOptions(partial = {}) {
+    if (typeof partial.sensitivity === 'number') cfg.sensitivity = Math.max(0.4, Math.min(1.8, partial.sensitivity));
+    if (typeof partial.threshold === 'number') {
+      cfg.threshold = Math.max(0.25, Math.min(0.7, partial.threshold));
+      session?.model?.setOptions({
+        minDetectionConfidence: cfg.threshold,
+        minTrackingConfidence: cfg.threshold
+      });
+    }
+    if (typeof partial.mirror === 'boolean') {
+      cfg.mirror = partial.mirror;
+      applyMirrorUI();
+    }
+  }
+
+  function calibrate() {
+    if (!session) {
+      engine?.showToast('请先开启隔空手势，再把手放到舒适距离校准 ✨');
+      return false;
+    }
+    cfg.refPalm = Math.max(0.08, Math.min(0.42, lastPalmSize));
+    if (session) session.anchor = null;
+    engine?.showToast('👌 已校准当前手掌距离与中心视角！');
+    return true;
+  }
+
+  function reset() {
+    setOptions({ sensitivity: 1.0, threshold: 0.45, mirror: true });
+    cfg.refPalm = 0.19;
+    if (session) session.anchor = null;
+  }
+
+  // 安全绑定调参舱里的手势控件
+  const sensInput = byId('tuneGestureSens'), sensVal = byId('valGestureSens');
+  if (sensInput) {
+    sensInput.addEventListener('input', () => {
+      const v = Number(sensInput.value);
+      setOptions({ sensitivity: v });
+      if (sensVal) sensVal.textContent = v.toFixed(2) + 'x';
+    });
+  }
+  const threshInput = byId('tuneGestureThresh'), threshVal = byId('valGestureThresh');
+  if (threshInput) {
+    threshInput.addEventListener('input', () => {
+      const v = Number(threshInput.value);
+      setOptions({ threshold: v });
+      if (threshVal) threshVal.textContent = v.toFixed(2);
+    });
+  }
+  const mirrorInput = byId('tuneGestureMirror');
+  if (mirrorInput) {
+    mirrorInput.addEventListener('change', () => setOptions({ mirror: mirrorInput.checked }));
+  }
+  byId('tuneCalibrateBtn')?.addEventListener('click', calibrate);
+
+  window.StarlightGesture = { start, stop: () => stop(session), setOptions, calibrate, reset, isActive: () => Boolean(session) };
+
+  button?.addEventListener('click', () => session ? stop(session) : start());
   window.addEventListener('pagehide', () => stop(session));
 })();

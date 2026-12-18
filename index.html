@@ -10,10 +10,13 @@
   <meta property="og:type" content="website" />
   <meta property="og:title" content="送你一片专属的星海 · 3D 隔空手势照片宇宙" />
   <meta property="og:description" content="点亮属于你的 22,000 颗钻闪星海、浪漫音乐与悬浮回忆胶片。© 宇诺" />
-  <link rel="stylesheet" href="style.css?v=20261215b" />
+  <link rel="stylesheet" href="style.css?v=20261218a" />
 </head>
 <body>
-  <!-- WebGL 22,000+ 颗钻闪星尘粒子 + 冲击波 + 礼花层 -->
+  <!-- 动态星云极光薄雾 + 夜空浪漫流星雨底层画布 -->
+  <canvas id="nebulaCanvas" aria-hidden="true"></canvas>
+
+  <!-- WebGL 最高 45,000 颗逐粒子真彩星尘 + 冲击波 + 礼花拖尾层 -->
   <canvas id="starCanvas" aria-label="星海隔空手势 3D 粒子画布"></canvas>
 
   <!-- 3D 悬浮鎏金照片星环层（初始为空，由使用者 DIY 添加或从分享短链云端加载） -->
@@ -44,6 +47,10 @@
         <span class="btn-ico" aria-hidden="true">✋</span>
         <span id="cameraBtnLabel">隔空手势</span>
       </button>
+      <button type="button" class="pill-btn" id="tuneToggleBtn" aria-expanded="false" title="展开粒子光效与背景调参面板">
+        <span aria-hidden="true">🎛️</span>
+        <span>调参</span>
+      </button>
       <button type="button" class="pill-btn is-active" id="bgmTrackBtn" title="切换浪漫背景音乐">
         <span aria-hidden="true">🎹</span>
         <span id="bgmTrackLabel">星空钢琴</span>
@@ -73,6 +80,164 @@
       <span class="gesture-badge" id="gestureBadge">📷 正在准备手势识别...</span>
     </div>
   </aside>
+
+  <!-- 🎛️ 可折叠 4 分栏电影级粒子调参舱（默认收起，不遮挡 3D 舞台与左侧 DIY 工坊） -->
+  <aside class="tune-panel" id="tunePanel" hidden aria-label="粒子光效与氛围调参面板">
+    <div class="tune-head">
+      <div>
+        <strong>🎛️ 星海调参舱 3.0</strong>
+        <small>光效 · 色彩 · 极速手势 · 自动展演</small>
+      </div>
+      <button type="button" class="tune-close" id="tuneCloseBtn" aria-label="收起调参面板">✕</button>
+    </div>
+
+    <div class="tune-tabs" role="tablist" aria-label="调参分栏">
+      <button type="button" class="tune-tab is-active" data-tune-tab="fx" role="tab" aria-selected="true">✨ 光效</button>
+      <button type="button" class="tune-tab" data-tune-tab="color" role="tab" aria-selected="false">🎨 色彩</button>
+      <button type="button" class="tune-tab" data-tune-tab="gesture" role="tab" aria-selected="false">✋ 手势</button>
+      <button type="button" class="tune-tab" data-tune-tab="show" role="tab" aria-selected="false">🎬 展演</button>
+    </div>
+
+    <div class="tune-body">
+      <div class="tune-pane" data-tune-pane="fx">
+        <div class="tune-group">
+          <span class="tune-kicker">核心手感 · CORE</span>
+          <div class="tune-row"><label for="tuneSize">粒子细度</label><output id="valSize">1.00x</output></div>
+          <input type="range" id="tuneSize" min="0.6" max="2.4" step="0.05" value="1.0" />
+
+          <div class="tune-row"><label for="tuneGlow">电影光晕</label><output id="valGlow">100%</output></div>
+          <input type="range" id="tuneGlow" min="0" max="1.8" step="0.05" value="1.0" />
+
+          <div class="tune-row"><label for="tuneSpread">扩散程度</label><output id="valSpread">0%</output></div>
+          <input type="range" id="tuneSpread" min="0" max="1" step="0.01" value="0" />
+
+          <div class="tune-row"><label for="tuneSpeed">旋转速度</label><output id="valSpeed">1.00x</output></div>
+          <input type="range" id="tuneSpeed" min="0" max="2.5" step="0.05" value="1.0" />
+
+          <div class="tune-row"><label for="tuneBreath">呼吸脉动</label><output id="valBreath">100%</output></div>
+          <input type="range" id="tuneBreath" min="0" max="2" step="0.05" value="1.0" />
+        </div>
+
+        <div class="tune-group">
+          <span class="tune-kicker">华丽特效 · CINEMA FX</span>
+          <div class="tune-row"><label for="tuneTrail">粒子拖尾光带</label><output id="valTrail">35%</output></div>
+          <input type="range" id="tuneTrail" min="0" max="1" step="0.05" value="0.35" />
+
+          <div class="tune-row"><label for="tuneSparkle">钻石星芒强度</label><output id="valSparkle">100%</output></div>
+          <input type="range" id="tuneSparkle" min="0" max="2" step="0.05" value="1.0" />
+
+          <div class="tune-row"><label for="tuneBokeh">镜头景深散景</label><output id="valBokeh">100%</output></div>
+          <input type="range" id="tuneBokeh" min="0" max="2" step="0.05" value="1.0" />
+
+          <div class="tune-row"><label for="tuneNebula">动态星云薄雾</label><output id="valNebula">72%</output></div>
+          <input type="range" id="tuneNebula" min="0" max="1.5" step="0.05" value="0.72" />
+
+          <div class="tune-row"><label for="tuneMeteors">浪漫流星雨频率</label><output id="valMeteors">65%</output></div>
+          <input type="range" id="tuneMeteors" min="0" max="1.5" step="0.05" value="0.65" />
+
+          <div class="tune-row"><label for="tuneMusicReact">🎵 音乐律动联动</label><output id="valMusicReact">85%</output></div>
+          <input type="range" id="tuneMusicReact" min="0" max="1.5" step="0.05" value="0.85" />
+        </div>
+      </div>
+
+      <div class="tune-pane" data-tune-pane="color" hidden>
+        <div class="tune-group">
+          <span class="tune-kicker">星云色彩 · PALETTE</span>
+          <label class="tune-check">
+            <input type="checkbox" id="tuneNativeColor" checked />
+            <span>保留造型原生真彩（关闭可自由染色）</span>
+          </label>
+
+          <div class="tune-color-row">
+            <label for="tuneCustomColor">自定义粒子主色</label>
+            <input type="color" id="tuneCustomColor" value="#f2a256" aria-label="自定义粒子主色" />
+          </div>
+
+          <div class="tune-bg-row">
+            <span>深空背景色</span>
+            <div class="bg-swatches">
+              <button type="button" class="bg-dot is-active" data-bg="#06070d" style="--bg-c:#06070d" title="深空黑" aria-label="深空黑"></button>
+              <button type="button" class="bg-dot" data-bg="#140d24" style="--bg-c:#140d24" title="暮光紫" aria-label="暮光紫"></button>
+              <button type="button" class="bg-dot" data-bg="#071e26" style="--bg-c:#071e26" title="夜幕青" aria-label="夜幕青"></button>
+              <button type="button" class="bg-dot" data-bg="#240d19" style="--bg-c:#240d19" title="玫瑰夜色" aria-label="玫瑰夜色"></button>
+              <input type="color" id="tuneBgColor" value="#06070d" title="自定义深空背景色" aria-label="自定义深空背景色" />
+            </div>
+          </div>
+        </div>
+
+        <div class="tune-group">
+          <span class="tune-kicker">粒子密度 · DENSITY</span>
+          <select id="tuneDensity" class="tune-select" aria-label="粒子密度档位">
+            <option value="16000">轻盈流畅 · 16,000 粒子（手机推荐）</option>
+            <option value="28000" selected>细腻电影 · 28,000 粒子（桌面推荐）</option>
+            <option value="45000">极致繁华 · 45,000 粒子（高配拉满）</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="tune-pane" data-tune-pane="gesture" hidden>
+        <div class="tune-group">
+          <span class="tune-kicker">极速手势 · FAST TRACK</span>
+          <div class="tune-row"><label for="tuneGestureSens">手势跟手灵敏度</label><output id="valGestureSens">1.00x</output></div>
+          <input type="range" id="tuneGestureSens" min="0.4" max="1.8" step="0.05" value="1.0" />
+
+          <div class="tune-row"><label for="tuneGestureThresh">暗光检测阈值（越低越易检出）</label><output id="valGestureThresh">0.45</output></div>
+          <input type="range" id="tuneGestureThresh" min="0.25" max="0.7" step="0.02" value="0.45" />
+
+          <label class="tune-check">
+            <input type="checkbox" id="tuneGestureMirror" checked />
+            <span>镜像摄像头画面与左右手势</span>
+          </label>
+
+          <div class="tune-btn-grid">
+            <button type="button" class="tune-action-btn" id="tuneCalibrateBtn">👌 校准手掌距离</button>
+            <button type="button" class="tune-action-btn" id="resetViewBtn">🔄 重置 3D 视角</button>
+          </div>
+          <p class="tune-note">已接入国内极速镜像与 320px 轻量推理，支持手掌前后推拉实时缩放星海！</p>
+        </div>
+      </div>
+
+      <div class="tune-pane" data-tune-pane="show" hidden>
+        <div class="tune-group">
+          <span class="tune-kicker">一键大片 · SHOW &amp; PHOTO</span>
+          <button type="button" class="tune-action-btn tune-hero-btn" id="salvoBtn">🎇 浪漫礼花三连放</button>
+          <button type="button" class="tune-action-btn" id="showModeBtn">🎬 开启自动漫游展演</button>
+
+          <div class="tune-row"><label for="tuneShowInterval">自动换造型间隔</label><output id="valShowInterval">10s</output></div>
+          <input type="range" id="tuneShowInterval" min="5" max="20" step="1" value="10" />
+
+          <button type="button" class="tune-action-btn tune-hero-btn" id="captureShotBtn">📸 一键高清留念存图</button>
+          <p class="tune-note">自动隐藏杂乱按钮，合成含定制标题、星云流星与版权落款的高清海报！</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="tune-foot">
+      <button type="button" class="tune-reset-btn" id="tuneResetBtn">↺ 恢复默认星海参数</button>
+    </div>
+  </aside>
+
+  <!-- 📸 高清星海留念海报预览与保存弹窗 -->
+  <div class="photo-focus" id="shotModal" hidden role="dialog" aria-modal="true" aria-label="高清星海留念海报">
+    <div class="pf-backdrop" data-shot-close></div>
+    <div class="pf-frame">
+      <div class="pf-top">
+        <span class="pf-badge">📸 星海高清留念海报</span>
+        <button type="button" class="pf-close" data-shot-close aria-label="关闭预览">✕</button>
+      </div>
+      <div class="pf-media">
+        <img id="shotPreviewImg" alt="星海高清留念海报" />
+      </div>
+      <div class="pf-caption">
+        <strong>定格属于你的漫天星光 ✨</strong>
+        <p>电脑可直接点击保存，手机微信可长按上方图片直接存入相册～</p>
+      </div>
+      <div class="pf-controls">
+        <a class="pf-nav-btn pf-return" id="shotDownloadLink" download="starlight-poster.png" href="#">⬇️ 下载高清原图</a>
+        <button type="button" class="pf-nav-btn" data-shot-close>返回星海</button>
+      </div>
+    </div>
+  </div>
 
   <!-- ✨ DIY 专属星海创作工坊抽屉（创作模式显示，好友打开分享链接时自动隐藏） -->
   <aside class="diy-studio" id="diyStudio" aria-label="DIY 专属星海创作工坊">
@@ -114,6 +279,8 @@
         <div class="diy-presets-row">
           <select id="diyShapeSelect" class="diy-select" aria-label="默认 3D 雕塑造型">
             <option value="tree">🎄 鎏金星光树</option>
+            <option value="prince">🌹 小王子与玫瑰</option>
+            <option value="fireworks">🎆 漫天烟花</option>
             <option value="heart">💗 璀璨星心</option>
             <option value="saturn">🪐 土星光环</option>
             <option value="galaxy">🌌 银河旋臂</option>
@@ -210,6 +377,8 @@
     <div class="dock-shell">
       <div class="dock-row shape-row" role="tablist" aria-label="切换 3D 星海形态">
         <button type="button" class="chip-btn is-active" data-shape="tree" role="tab" aria-selected="true">🎄 鎏金星树</button>
+        <button type="button" class="chip-btn" data-shape="prince" role="tab" aria-selected="false">🌹 小王子与玫瑰</button>
+        <button type="button" class="chip-btn" data-shape="fireworks" role="tab" aria-selected="false">🎆 漫天烟花</button>
         <button type="button" class="chip-btn" data-shape="heart" role="tab" aria-selected="false">💗 璀璨星心</button>
         <button type="button" class="chip-btn" data-shape="saturn" role="tab" aria-selected="false">🪐 土星光环</button>
         <button type="button" class="chip-btn" data-shape="galaxy" role="tab" aria-selected="false">🌌 银河旋臂</button>
@@ -241,9 +410,10 @@
     © 宇诺 · GitHub: xing-xingyu/starlight-air-gesture-v2
   </a>
 
-  <script src="audio.js?v=20261215b"></script>
-  <script src="engine.js?v=20261215b"></script>
-  <script src="diy.js?v=20261215b"></script>
-  <script src="gesture.js?v=20261215b"></script>
+  <script src="audio.js?v=20261218b"></script>
+  <script src="engine.js?v=20261218b"></script>
+  <script src="effects.js?v=20261218b"></script>
+  <script src="diy.js?v=20261218b"></script>
+  <script src="gesture.js?v=20261218b"></script>
 </body>
 </html>

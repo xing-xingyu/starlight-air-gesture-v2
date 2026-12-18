@@ -269,7 +269,7 @@
       document.title = heading.textContent = main || defaultTitle;
       detail.textContent = sub || defaultSub;
       engine.setShape(space.shape);
-      engine.setPalette(space.palette);
+      engine.setPalette(space.palette, { keepNative: true });
       audio.setTrack(space.bgm);
       const list = Array.isArray(space.photos) ? space.photos : [];
       engine.setCustomPhotos(list.filter(photo => typeof photo?.src === 'string' &&
