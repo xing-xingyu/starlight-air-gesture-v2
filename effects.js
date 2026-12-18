@@ -5,16 +5,16 @@
   const ctx = bgCanvas ? bgCanvas.getContext('2d') : null;
 
   const fx = {
-    nebula: 0.72,      // 动态星云极光薄雾浓度 0 ~ 1.5
-    aurora: 0.95,      // 🌌 流动全屏极光幕布强度 0 ~ 1.5
-    starrain: 0.85,    // 🌠 动态星尘瀑布 / 银河星雨浓度 0 ~ 1.5
-    core: 1.0,         // 💎 电影级实体星核 + 3D 流光丝带强度 0 ~ 1.6
-    meteors: 0.65,     // 浪漫流星雨频率 0 ~ 1.5
+    nebula: 0.16,      // 深空边缘星云薄雾浓度（克制留黑，凸显宝石对比度）0 ~ 1.5
+    aurora: 0.18,      // 🌌 深空边缘极光丝带强度（默认轻柔不发白）0 ~ 1.5
+    starrain: 0.22,    // 🌠 动态星尘细雨浓度 0 ~ 1.5
+    core: 0.12,        // 💎 电影级深空微光星核（极低浓度防中心发灰）0 ~ 1.6
+    meteors: 0.55,     // 浪漫流星雨频率 0 ~ 1.5
     wonders: 1.0,      // 展开宇宙奇观（圆润星空许愿瓶/迷你立体小星球/琉璃光球）0 ~ 1.8
     orbits: 0.0,       // 💫 3D 线框星轨（默认关闭，保持中央粒子雕塑极致纯净）0 ~ 1.8
-    trail: 0.35,       // 粒子拖尾光带强度 0 ~ 1.0
+    trail: 0.0,        // 静态关闭拖尾（防静止叠加发白，手动可调）0 ~ 1.0
     sparkle: 1.0,      // 钻石星芒强度 0 ~ 2.0
-    bokeh: 1.0,        // 镜头景深散景 0 ~ 2.0
+    bokeh: 0.38,       // 镜头景深散景 0 ~ 2.0
     musicReact: 0.85,  // 音乐律动联动 0 ~ 1.5
     showMode: false,   // 自动漫游展演开关
     showInterval: 10   // 自动换造型间隔（秒）
@@ -22,10 +22,10 @@
 
   let W = 1, H = 1, dpr = 1, t = 0;
   const blobs = [
-    { rx: 0.24, ry: 0.32, r: 0.42, spx: 0.11, spy: 0.08, ph: 0.4, c: [110, 82, 215] },
-    { rx: 0.76, ry: 0.64, r: 0.45, spx: 0.09, spy: 0.12, ph: 2.1, c: [228, 132, 76] },
-    { rx: 0.52, ry: 0.22, r: 0.36, spx: 0.13, spy: 0.07, ph: 4.0, c: [64, 178, 224] },
-    { rx: 0.36, ry: 0.78, r: 0.38, spx: 0.07, spy: 0.11, ph: 5.2, c: [216, 98, 152] }
+    { rx: 0.08, ry: 0.14, r: 0.34, spx: 0.09, spy: 0.07, ph: 0.4, c: [82, 58, 178] },
+    { rx: 0.92, ry: 0.82, r: 0.36, spx: 0.08, spy: 0.10, ph: 2.1, c: [188, 96, 52] },
+    { rx: 0.88, ry: 0.16, r: 0.30, spx: 0.11, spy: 0.06, ph: 4.0, c: [42, 134, 184] },
+    { rx: 0.12, ry: 0.86, r: 0.32, spx: 0.06, spy: 0.09, ph: 5.2, c: [168, 66, 118] }
   ];
   const meteors = [];
   let meteorCooldown = 1.2;
@@ -350,10 +350,12 @@
     // 严格按 3D 景深由远到近排序绘制
     projected.sort((a, b) => a.back - b.back);
 
-    const sizeBase = Math.min(W, H) / 860 * (0.65 + 0.35 * ease) * (0.72 + 0.28 * fx.wonders) * (1 + pulse * 0.08);
+    // 照片模式保留全部 20 个星球与星空许愿瓶，但温柔压低亮度至 0.58x 不抢照片主角风头；纯粒子模式满光绽放！
+    const modeTone = snap.pureMode ? 0.95 : 0.58;
+    const sizeBase = Math.min(W, H) / 860 * (0.65 + 0.35 * ease) * (0.72 + 0.28 * fx.wonders) * (1 + pulse * 0.06);
     for (const item of projected) {
-      const depthAlpha = Math.max(0.22, Math.min(1, 0.55 + item.back * 0.28));
-      const alpha = Math.min(0.96, ease * depthAlpha * Math.min(1.25, fx.wonders));
+      const depthAlpha = Math.max(0.18, Math.min(1, 0.52 + item.back * 0.28));
+      const alpha = Math.min(0.92, ease * depthAlpha * Math.min(1.2, fx.wonders) * modeTone);
       if (alpha < 0.03) continue;
       c.save();
       c.translate(item.sx, item.sy);
@@ -472,20 +474,21 @@
     if (fx.aurora <= 0.01) return;
     const isCinema = snap?.qualityTier !== 'balanced';
     const colors = auroraThemes[snap?.palette] || auroraThemes.gold;
-    const count = isCinema ? 5 : 3;
-    const strength = fx.aurora * (isCinema ? 1.0 : 0.76) * (1 + pulse * 0.24);
+    const count = isCinema ? 4 : 2;
+    const strength = fx.aurora * (isCinema ? 0.72 : 0.56) * (1 + pulse * 0.18);
 
     c.save();
     c.globalCompositeOperation = 'screen';
     for (let b = 0; b < count; b++) {
       const col = colors[b % colors.length];
-      const cx = W * (0.14 + (b / Math.max(1, count - 1)) * 0.72 + Math.sin(time * (0.18 + b * 0.04) + b * 1.9) * 0.11);
-      const cy = H * (0.20 + (b % 3) * 0.13 + Math.cos(time * (0.15 + b * 0.03) + b) * 0.06);
-      const rx = W * (0.34 + (b % 2) * 0.12);
-      const ry = H * (0.18 + (b % 3) * 0.05);
-      const tilt = Math.sin(time * 0.14 + b * 1.4) * 0.22 - 0.12 + (b % 2) * 0.24;
-      const alpha = Math.min(0.24, (0.115 - (b % 3) * 0.014) * strength);
-      if (alpha <= 0.004) continue;
+      // 极光退居深空顶部边沿，把屏幕中央 100% 留给深黑丝绒与发光粒子雕塑
+      const cx = W * (0.14 + (b / Math.max(1, count - 1)) * 0.72 + Math.sin(time * (0.16 + b * 0.04) + b * 1.9) * 0.09);
+      const cy = H * (0.08 + (b % 2) * 0.09 + Math.cos(time * (0.13 + b * 0.03) + b) * 0.03);
+      const rx = W * (0.30 + (b % 2) * 0.10);
+      const ry = H * (0.13 + (b % 2) * 0.04);
+      const tilt = Math.sin(time * 0.12 + b * 1.4) * 0.16 - 0.08 + (b % 2) * 0.16;
+      const alpha = Math.min(0.14, (0.085 - (b % 2) * 0.012) * strength);
+      if (alpha <= 0.003) continue;
 
       c.save();
       c.translate(cx, cy);
@@ -976,21 +979,21 @@
   }
 
   function resetEffects() {
-    fx.nebula = 0.72; fx.aurora = 0.95; fx.starrain = 0.85; fx.core = 1.0;
-    fx.meteors = 0.65; fx.wonders = 1.0; fx.orbits = 0.0; fx.trail = 0.35;
-    fx.sparkle = 1.0; fx.bokeh = 1.0; fx.musicReact = 0.85;
+    fx.nebula = 0.16; fx.aurora = 0.18; fx.starrain = 0.22; fx.core = 0.12;
+    fx.meteors = 0.55; fx.wonders = 1.0; fx.orbits = 0.0; fx.trail = 0.0;
+    fx.sparkle = 1.0; fx.bokeh = 0.38; fx.musicReact = 0.85;
     fx.showInterval = 10;
     const pairs = [
-      ['tuneNebula', 'valNebula', 0.72, v => Math.round(v * 100) + '%'],
-      ['tuneAurora', 'valAurora', 0.95, v => Math.round(v * 100) + '%'],
-      ['tuneStarRain', 'valStarRain', 0.85, v => Math.round(v * 100) + '%'],
-      ['tuneCore', 'valCore', 1.0, v => Math.round(v * 100) + '%'],
-      ['tuneMeteors', 'valMeteors', 0.65, v => Math.round(v * 100) + '%'],
+      ['tuneNebula', 'valNebula', 0.16, v => Math.round(v * 100) + '%'],
+      ['tuneAurora', 'valAurora', 0.18, v => Math.round(v * 100) + '%'],
+      ['tuneStarRain', 'valStarRain', 0.22, v => Math.round(v * 100) + '%'],
+      ['tuneCore', 'valCore', 0.12, v => Math.round(v * 100) + '%'],
+      ['tuneMeteors', 'valMeteors', 0.55, v => Math.round(v * 100) + '%'],
       ['tuneWonders', 'valWonders', 1.0, v => Math.round(v * 100) + '%'],
       ['tuneOrbits', 'valOrbits', 0.0, v => Math.round(v * 100) + '%'],
-      ['tuneTrail', 'valTrail', 0.35, v => Math.round(v * 100) + '%'],
+      ['tuneTrail', 'valTrail', 0.0, v => Math.round(v * 100) + '%'],
       ['tuneSparkle', 'valSparkle', 1.0, v => Math.round(v * 100) + '%'],
-      ['tuneBokeh', 'valBokeh', 1.0, v => Math.round(v * 100) + '%'],
+      ['tuneBokeh', 'valBokeh', 0.38, v => Math.round(v * 100) + '%'],
       ['tuneMusicReact', 'valMusicReact', 0.85, v => Math.round(v * 100) + '%'],
       ['tuneShowInterval', 'valShowInterval', 10, v => v + 's']
     ];

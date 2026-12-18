@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  // Starlight 5.0 Ultimate Cinema & Poetry Edition
+  // Starlight 6.0 · Velvet Obsidian
   const byId = id => document.getElementById(id);
   let canvas = byId('starCanvas');
   const MAX_COUNT = 45000;
@@ -24,8 +24,11 @@
   const flashModes = ['off', 'diamond', 'aurora', 'party'];
   const flashLabels = ['🌟 闪烁', '💎 钻石闪', '🌌 极光闪', '💥 星爆闪'];
   const points = new Float32Array(total * 4);
-  const seeds = new Float32Array(total).map(() => random());
-  const sparkle = new Float32Array(total).map(() => Number(random() < 0.095));
+  const seeds = new Float32Array(total);
+  const traits = new Float32Array(total * 2);
+  const normals = new Float32Array(total * 3);
+  const jewelShapes = new Set(['landscape', 'castle', 'prince', 'dragon']);
+  const frontalShapes = new Set(['landscape', 'wings', 'ferris', 'text']);
   const space = new Float32Array(total * 3);
   const rotation = new Float32Array(9);
   let exploded = false, expansion = 0, velocity = 0;
@@ -46,13 +49,13 @@
   const colors = new Float32Array(MAX_COUNT * 3);
   const fireOrigin = new Float32Array(total * 4);
   const defaults = {
-    size: 1, glow: 1, spread: 0, speed: 1, breath: 1, trail: 0.35, sparkle: 1, bokeh: 1,
+    size: 0.96, glow: 0.88, spread: 0, speed: 1, breath: 1, trail: 0.0, sparkle: 1, bokeh: 0.38,
     musicReact: 0.85, nativeColor: true, flashMode: 'off', rainbow: 0, vortex: 0
   };
   const params = { ...defaults };
   let pureMode = false, vortexStart = -Infinity;
   let butterfly = 0, butterflyStart = 0, landscape = 0, landscapeStart = 0;
-  const animatedShapes = ['wings', 'dragon', 'whale', 'ferris', 'text'];
+  const animatedShapes = ['wings', 'dragon', 'whale', 'ferris', 'text', 'prince', 'castle'];
   const animation = new Float32Array(animatedShapes.length), animationStart = animation.slice();
   let wheelAngle = 0, wheelStart = 0;
   let effExpansion = 0, manualSpread = 0, nativeMix = 1, fire = 0, fireStart = 0, beatSmooth = 0;
@@ -78,15 +81,45 @@
 
   const wingGold = [1.55, 1.25, 0.55], wingBlue = [0.35, 0.98, 1.60];
   const wingPurple = [0.95, 0.52, 1.55], wingRose = [1.55, 0.48, 0.85];
-  const stone = [0.46, 0.60, 0.95], slate = [0.72, 0.76, 1.15], gilt = [1.62, 1.24, 0.54];
-  // Tower centres (x,z), eaves, spire height and cylinder radius.
+  const stone = [0.15, 0.26, 0.63], slate = [0.46, 0.64, 1.29], gilt = [1.62, 1.24, 0.54];
+  const roofBlue = [0.20, 0.15, 0.65], candle = [1.72, 0.73, 0.16];
+  const glass = [ruby, cyan, violet, honey];
+  // Stagger the rear keep, inner spires and outer guard towers in depth.
+  // Each row gives x, z, eave height, finial height and shaft radius.
   const towers = [
-    [-0.56, -0.26, 0.27, 0.62, 0.115], [0.56, -0.26, 0.27, 0.62, 0.115],
-    [-0.40, 0.26, 0.045, 0.34, 0.11], [0.40, 0.26, 0.045, 0.34, 0.11],
-    [0, -0.09, 0.52, 0.91, 0.155]
+    [-0.035, -0.13, 0.515, 0.91, 0.127],
+    [-0.302, -0.19, 0.296, 0.64, 0.103], [0.295, -0.24, 0.383, 0.744, 0.107],
+    [-0.538, -0.12, 0.167, 0.453, 0.094], [0.557, -0.06, 0.122, 0.392, 0.096],
+    [-0.395, 0.235, 0.036, 0.297, 0.082], [0.391, 0.22, 0.085, 0.351, 0.078],
+    [-0.607, 0.374, -0.118, 0.104, 0.084], [0.597, 0.367, -0.085, 0.162, 0.085]
   ];
-  const river = [0.16, 0.62, 0.74], foothill = [0.12, 0.44, 0.42];
-  const jade = [0.28, 0.86, 0.62], sunrise = [1.52, 1.18, 0.52];
+  // Hand-cut skylines, ordered from the distant azurite peaks to the pavilion bluff.
+  // Short reversals of x form overhangs. Crown indices select only the gilded summits.
+  const ranges = [
+    { z: -0.64, depth: 0.26, lean: 0.042, rock: [0.12, 0.23, 0.69], edge: [0.35, 0.60, 1.44],
+      crowns: [3, 7, 10, 15], ridge: [
+        [-1.08, -0.14], [-0.97, 0.29], [-0.84, 0.33], [-0.75, 0.60], [-0.67, 0.47],
+        [-0.43, 0.18], [-0.32, 0.42], [-0.24, 0.68], [-0.17, 0.60], [-0.12, 0.83],
+        [-0.04, 0.91], [0.02, 0.87], [0.054, 0.55], [0.18, 0.28], [0.27, 0.37],
+        [0.34, 0.63], [0.43, 0.51], [0.55, 0.26], [0.78, 0.34], [0.98, 0.11], [1.08, -0.14]] },
+    { z: -0.31, depth: 0.32, lean: -0.073, rock: [0.06, 0.38, 0.38], edge: [0.24, 1.24, 0.77],
+      crowns: [2, 5, 6, 10], ridge: [
+        [-1.01, -0.30], [-0.94, 0.07], [-0.84, 0.26], [-0.76, 0.19], [-0.66, 0.42],
+        [-0.61, 0.69], [-0.51, 0.75], [-0.46, 0.69], [-0.48, 0.43], [-0.38, 0.27],
+        [-0.31, 0.38], [-0.26, 0.32], [-0.24, 0.11], [-0.14, 0.05], [0.04, -0.29]] },
+    { z: -0.14, depth: 0.37, lean: 0.088, rock: [0.06, 0.32, 0.47], edge: [0.39, 1.29, 0.73],
+      crowns: [3, 6, 7, 11], ridge: [
+        [0.05, -0.39], [0.21, -0.16], [0.19, 0.04], [0.28, 0.17], [0.39, 0.10],
+        [0.45, 0.45], [0.51, 0.54], [0.59, 0.56], [0.58, 0.32], [0.68, 0.21],
+        [0.75, 0.27], [0.82, 0.40], [0.89, 0.34], [0.96, 0.03], [1.00, -0.39]] },
+    { z: 0.17, depth: 0.28, lean: -0.055, rock: [0.43, 0.26, 0.13], edge: [0.83, 1.02, 0.39],
+      ridge: [[-0.92, -0.49], [-0.88, -0.16], [-0.82, -0.07], [-0.75, -0.10],
+        [-0.67, -0.20], [-0.60, -0.15], [-0.51, -0.14], [-0.37, -0.15],
+        [-0.34, -0.18], [-0.36, -0.32], [-0.22, -0.35], [-0.15, -0.49]] }
+  ];
+  const river = [0.11, 0.65, 0.86], jade = [0.28, 0.86, 0.62], sunrise = [1.52, 1.18, 0.52];
+  const valleyClouds = [[-0.25, 0.21, -0.36, 0.34], [0.41, 0.32, -0.26, 0.27],
+    [0.09, -0.035, -0.025, 0.40], [0.67, -0.11, 0.17, 0.24]];
   const moonGold = [1.52, 1.32, 0.92], filament = [1.15, 0.98, 0.68];
   const lanterns = [
     [-0.66, 0.53], [-0.41, 0.72], [-0.08, 0.43], [0.16, 0.60], [0.29, 0.07],
@@ -202,8 +235,25 @@
 
   // Each block contains the same proportions. Growing a model only needs its new suffix.
   function generate(name, start = 0, limit = activeCount) {
+    const jewel = jewelShapes.has(name);
+    for (let j = start; j < limit; j++) {
+      normals[3 * j] = normals[3 * j + 1] = 0;
+      normals[3 * j + 2] = 1;
+      traits[2 * j] = jewel ? 0 : Number((seeds[j] * 73) % 1 < 0.095);
+      traits[2 * j + 1] = partOf(j);
+    }
     if (name === 'text') return generateText(start, limit);
     let i, angle, u, v, nx, nz;
+    function putNormal(x, y, z) {
+      const length = sqrt(x * x + y * y + z * z);
+      if (length < 1e-6) return;
+      normals[3 * i] = x / length;
+      normals[3 * i + 1] = y / length;
+      normals[3 * i + 2] = z / length;
+    }
+    function hero() { traits[2 * i] = 1; }
+    // Leave integer region IDs intact for the other animations during a morph.
+    function setPhase(t) { traits[2 * i + 1] += clamp(t, 0, 0.999); }
     function put(x, y, z, color, weight, end, mix) {
       putParticle(i, x, y, z, color, weight, end, mix);
     }
@@ -299,130 +349,259 @@
       }
     }
     function makeDragon(part) {
-      const emerald = [0.10, 1.09, 0.63], vermilion = [1.58, 0.22, 0.08];
-      if (part < 74) {
-        // Wrap the seed so point sizes and glints vary along the entire spine.
-        const t = part < 62 ? (seeds[i] * 41) % 1 : part < 68 ? 0.12 : 0.54;
-        const a = 11.45 * t - 0.23, s = sin(a), c = cos(a);
-        const x = -0.81 * s, y = 0.55 - 1.36 * t + 0.046 * sin(a + 0.23), z = 0.56 * c;
-        // Horizontal normal to the elliptical coil, so the tube stays round at the turns.
-        const length = Math.hypot(0.56 * s, 0.81 * c);
-        const dx = -0.56 * s / length, dz = 0.81 * c / length;
-        const radius = 0.115 * (1 - t ** 2.6) + 0.009;
-        if (part < 50) {
-          // Scalloped, staggered scale rows with raised gold rims and a ribbed belly.
-          const h = sin(angle), row = angle * 12 / tau;
-          const scale = (1 + t * 74 + 0.34 * cos(tau * row) + 0.5 * Math.floor(row)) % 1;
-          const rim = scale > 0.83, belly = h < -0.66;
-          const r = radius * (1 + 0.08 * scale + 0.022 * noise());
-          const side = r * cos(angle);
-          const red = h > 0.57 || cos(25 * a + 3 * angle) > 0.82;
-          const base = belly ? honey : red ? vermilion : emerald;
-          put(x + dx * side, y + r * h, z + dz * side, base,
-            (rim ? 0.98 : 0.74) * (1 - 0.45 * t ** 5), gilt, rim ? 0.93 : belly ? 0.68 : 0.24 * scale);
-        } else if (part < 62) {
-          const tuft = 0.54 + 0.46 * cos(57 * tau * t);
-          const sweep = radius * (0.24 + 0.83 * tuft) * u;
-          put(x - dz * sweep + 0.017 * nx, y + radius * 0.87 + sweep * (1.35 - 0.58 * u),
-            z + dx * sweep + 0.017 * nz, ruby, 0.47 + 0.28 * u, gilt, u ** 2);
+      const jadeScale = [0.09, 1.22, 0.74], lacquer = [1.32, 0.095, 0.045];
+      const pearl = [1.85, 1.56, 0.89], ivory = [1.38, 1.32, 1.11];
+      const side = i % 2 ? 1 : -1;
+      if (part < 62) {
+        const limbs = part >= 50, plume = part >= 46 && !limbs;
+        const mane = part >= 39 && !plume && !limbs, belly = part >= 30 && part < 36;
+        // Each continuous scallop spans a staggered scale cell. Trace the lip separately
+        // from its recessed face, with fewer, wider, transverse plates on the belly.
+        const row = Math.floor(random() * 8), edge = part >= 18 && part < 30;
+        const cell = Math.floor(u * 42);
+        let t = u, arc = (row + 0.5 + 0.5 * v - 4) * 0.56;
+        if (limbs) t = part < 56 ? 0.105 : 0.46;
+        else if (plume) t = 1;
+        else if (mane) t = (Math.floor(random() * 52) + 0.5) / 52;
+        else if (belly) {
+          arc = PI + 0.90 * v;
+          t = (Math.floor(u * 34) + (part < 34 ? random() * 0.86 : 0.90) + 0.098 * v * v) / 34;
+        } else if (part < 30) {
+          const lip = 0.56 * (1 - v * v) + 0.5 * (row % 2);
+          t = (cell + lip + (edge ? 0 : random())) / 43;
+        } else arc = side * (0.23 + 0.075 * cos(t * tau * 42));
+        setPhase(t);
+        const a = 9.62 * t - 0.14, c = cos(a), s = sin(a);
+        const x = -0.68 * s, y = 0.50 - 1.26 * t + 0.055 * sin(19.24 * t), z = 0.49 * c;
+        // Orthonormal tangent, lateral and dorsal axes follow the pitched elliptical coil.
+        const dx = -6.5416 * c, dy = -1.26 + 1.0582 * cos(19.24 * t), dz = -4.7138 * s;
+        const flat = sqrt(dx * dx + dz * dz), len = sqrt(flat * flat + dy * dy);
+        const tx = dx / len, ty = dy / len, tz = dz / len;
+        const lx = dz / flat, lz = -dx / flat;
+        const ux = ty * lz, uy = flat / len, uz = -ty * lx;
+        const radius = 0.123 - 0.103 * t ** 2.25;
+        if (limbs) {
+          // Two pairs of flexed limbs, each with a knuckled wrist and three hooked talons.
+          const k = (part - 50) % 6, sign = k < 3 ? -1 : 1, claw = k % 3 === 2;
+          const bend = claw ? 1 : u, toe = claw ? Math.floor(random() * 3) - 1 : 0;
+          const reach = 0.116 * bend - 0.127 * sin(PI * bend) + (claw ? 0.112 * u : 0);
+          const span = sign * (0.067 + 0.215 * bend + 0.045 * toe * u);
+          const drop = 0.207 * bend + (claw ? 0.057 * u * u - 0.036 * sin(PI * u) : 0);
+          const r = claw ? 0.016 * (1 - u) : 0.047 - 0.025 * u + 0.014 * cos(2 * PI * u) ** 2;
+          putNormal(nx, v, nz);
+          put(x + lx * span - tx * reach + r * nx, y - drop + r * v,
+            z + lz * span - tz * reach + r * nz, claw ? gilt : jadeScale, claw ? 0.92 : 0.76,
+            claw ? ivory : honey, claw ? u : 0.52 * u ** 4);
+        } else if (plume || mane) {
+          // Individually swept flame tongues and a fanned, feathered tail.
+          const strand = Math.floor(random() * 11) - 5;
+          const sweep = plume ? (0.48 - 0.042 * Math.abs(strand)) * u : radius * 1.44 * u;
+          const rise = plume ? (0.18 + 0.041 * strand) * u + 0.048 * sin(7 * u + strand * 0.33) * u
+            : radius * (0.88 + (1.06 + 0.20 * sin(77 * t)) * u - 0.33 * sin(tau * u));
+          const width = plume ? strand * 0.018 * u + 0.024 * v * sin(PI * u)
+            : radius * (0.34 * v * (1 - u) + 0.17 * sin(121 * t) * u);
+          const face = width < 0 ? -1 : 1;
+          putNormal(lx * face + ux, uy, lz * face + uz);
+          put(x + tx * sweep + ux * rise + lx * width, y + ty * sweep + uy * rise,
+            z + tz * sweep + uz * rise + lz * width, lacquer, 0.75, gilt, u ** 1.7);
         } else {
-          const side = (part - 62) % 6 < 3 ? -1 : 1;
-          const claw = (part - 62) % 3 === 2, bend = claw ? 1 : u;
-          const toe = claw ? i % 3 - 1 : 0;
-          const outward = side * (0.05 + 0.27 * bend + 0.045 * toe * u);
-          const reach = 0.13 * bend - 0.11 * sin(PI * bend) + (claw ? 0.108 * u : 0);
-          const r = claw ? 0.014 * (1 - u) : 0.044 - 0.019 * u;
-          put(x + dx * outward + dz * reach + r * nx,
-            y - 0.22 * bend + r * v + (claw ? 0.031 * sin(PI * u) - 0.036 * u : 0),
-            z + dz * outward - dx * reach + r * nz, claw ? gilt : emerald, 0.68, honey, 0.64 * u);
+          const h = cos(arc), w = sin(arc);
+          const rx = h * ux + w * lx, ry = h * uy, rz = h * uz + w * lz;
+          const ridge = part >= 36, r = radius * (ridge ? 1.10 : edge || part >= 34 ? 1.055 : 1);
+          const tint = belly ? honey : ridge ? gilt : h > 0.77 || (cell + row * 2) % 9 === 0 ? lacquer : jadeScale;
+          if (part === 38) hero();
+          putNormal(rx, ry, rz);
+          put(x + r * rx, y + r * ry, z + r * rz, tint, (edge || ridge ? 1.07 : 0.84) * (1 - 0.42 * t ** 4),
+            gilt, belly ? (part < 34 ? 0.63 : 1) : edge ? (h > 0.46 ? 0.88 : 0.36) : 0);
         }
         return;
       }
       if (part >= 95) {
         if (part < 98) {
-          const r = 0.072 * Math.cbrt(u);
-          put(0.68 + r * nx, 0.40 + r * v, 0.73 + r * nz, [1.8, 1.74, 1.45], 0.74, honey, u);
+          const r = part === 97 ? 0.072 * Math.cbrt(u) : 0.075;
+          if (part < 97) hero();
+          putNormal(nx, v, nz);
+          put(0.635 + r * nx, 0.35 + r * v, 0.69 + r * nz, pearl, 0.86, honey, r * 9);
         } else {
-          const r = 0.112 + 0.009 * v + (i % 9 ? 0 : 0.036 * u);
-          put(0.68 + r * cos(angle), 0.40 + r * sin(angle) * 0.46, 0.73 + r * sin(angle) * 0.89,
-            gilt, 0.41 + 0.36 * cos(3 * angle), snow, 0.32 * u);
+          const a = Math.floor(random() * 9) * tau / 9 + 1.18 * u;
+          const r = 0.079 + 0.084 * u * u + 0.015 * v * (1 - u);
+          putNormal(cos(a), sin(a), 0.72);
+          put(0.635 + r * cos(a), 0.35 + r * sin(a), 0.69 + 0.036 * sin(3 * a),
+            gilt, 0.74 - 0.49 * u, lacquer, u);
         }
         return;
       }
-      // Local coordinates facing forward and right, with a split jaw and paired antlers.
-      const side = i % 2 ? 1 : -1;
-      function head(forward, up, across, color, weight, end, mix) {
-        put(0.185 + 0.866 * forward - 0.5 * across, 0.55 + up,
-          0.545 + 0.5 * forward + 0.866 * across, color, weight, end, mix);
+      // 33% of the samples sculpt the face in a three-quarter profile.
+      function head(f, h, w, color, weight, nf, nh, nw, end, mix) {
+        putNormal(0.9 * nf - 0.436 * nw, nh, 0.436 * nf + 0.9 * nw);
+        put(0.095 + 0.9 * f - 0.436 * w, 0.50 + h, 0.485 + 0.436 * f + 0.9 * w,
+          color, weight, end, mix);
       }
-      if (part < 81) {
-        head(0.156 * nx, 0.135 * v, 0.15 * nz, emerald, 0.53, gilt, 0.55 * Math.max(0, v));
+      if (part < 69) {
+        head(0.177 * nx, 0.148 * v, 0.166 * nz, jadeScale, 0.76,
+          nx / 0.177, v / 0.148, nz / 0.166, lacquer, 0.58 * Math.max(0, v));
+      } else if (part < 76) {
+        // Separate maxilla and dropped mandible. The gold lip lines frame a dark gape.
+        const lower = part === 72 || part === 73 || part === 75, lip = part >= 74;
+        const f = 0.069 + (lower ? 0.253 : 0.297) * u;
+        const h = lower ? -0.088 - 0.106 * u : 0.012 - 0.042 * u + 0.017 * sin(PI * u * 2.5);
+        const r = (lower ? 0.096 : 0.115) * (1 - 0.27 * u) * sqrt(1 - u ** 12);
+        const b = lip ? (lower ? 0.49 : -0.61) : sin(angle), w = lip ? side * 0.83 : cos(angle);
+        head(f, h + r * b * (lower ? 0.37 : 0.58), r * w, lip ? gilt : lower ? lacquer : jadeScale,
+          lip ? 0.88 : 0.70, u ** 10 + 0.13, b * (lower ? 2.7 : 1.72), w, gilt, 0.32 * u);
+      } else if (part < 78) {
+        const tooth = Math.floor(random() * 4), lower = part === 77;
+        const f = 0.158 + tooth * 0.053, r = 0.012 * (1 - u);
+        const h = lower ? -0.105 - 0.023 * tooth : -0.049 - 0.004 * tooth;
+        head(f - 0.018 * u * u + r * cos(angle), h + (lower ? 1 : -1) * u * (tooth === 3 ? 0.061 : 0.029),
+          side * 0.068 + r * sin(angle), ivory, 0.97, cos(angle), lower ? 0.24 : -0.24, sin(angle));
+      } else if (part === 78) {
+        hero();
+        head(0.117 + 0.033 * nx, 0.043 + 0.017 * v - 0.009 * nx, side * (0.121 + 0.012 * nz),
+          honey, 1.24, 0.55, 0.12, side, pearl, 1 - Math.abs(nx));
+      } else if (part < 81) {
+        head(0.172 - 0.20 * u, 0.055 + 0.073 * u + 0.013 * v, side * (0.078 + 0.104 * sin(2 * u) + 0.013 * nz),
+          gilt, 0.88, 0.56, 0.75, side, lacquer, u);
       } else if (part < 85) {
-        const jaw = part === 84;
-        head(0.18 + 0.136 * nx, jaw ? -0.119 + 0.023 * v : -0.021 + 0.056 * v,
-          (jaw ? 0.077 : 0.093) * nz, jaw ? vermilion : emerald, 0.56, gilt, 0.44 + 0.31 * nx);
-      } else if (part < 87) {
-        head(0.109 + 0.029 * nx, 0.047 + 0.018 * v, side * 0.113 + 0.022 * nz, honey, 1.23, gilt, u);
+        // Main beams and three tapering tines per antler.
+        const branch = part < 83 ? 0 : 1 + Math.floor(random() * 3);
+        const t = branch ? 0.09 + 0.203 * branch : u;
+        const r = branch ? 0.012 * (1 - u) : 0.021 * (1 - u);
+        head(-0.026 - 0.268 * t ** 1.45 + (branch ? 0.078 * u : 0) + r * cos(angle),
+          0.103 + 0.258 * t + (branch ? 0.109 * u : 0),
+          side * (0.077 + 0.119 * t + 0.025 * sin(tau * t)) + r * sin(angle),
+          honey, 0.86, cos(angle), 0.18, sin(angle), gilt, branch ? u : t);
       } else if (part < 90) {
-        const branch = part === 89, h = branch ? 0.48 + 0.37 * u : u;
-        head(-0.20 * h ** 1.7 + (branch ? 0.117 * u : 0) + 0.019 * nx * (1 - h),
-          0.095 + 0.26 * h, side * (0.074 + 0.074 * h + 0.028 * sin(tau * h)) + 0.012 * nz,
-          honey, 0.51, gilt, h);
-      } else if (part < 92) {
-        head(-0.24 * u, 0.105 * v - 0.083 * u, side * (0.108 + 0.088 * sin(PI * u)), ruby, 0.52, gilt, u);
+        const lock = Math.floor(random() * 9) - 4;
+        head(-0.273 * u, 0.029 * lock - 0.066 * u + 0.047 * sin(6 * u + 0.47 * lock) * u + 0.012 * v,
+          side * (0.117 + 0.098 * sin(2.6 * u) + 0.022 * nz * (1 - u)),
+          lacquer, 0.81, -0.26, lock * 0.27, side, gilt, u ** 1.45);
+      } else if (part < 93) {
+        head(0.312 + 0.191 * sin(PI * u) - 0.53 * u, -0.035 + 0.100 * sin(tau * u) - 0.077 * u + 0.003 * v,
+          side * (0.063 + 0.36 * u) + 0.003 * nz, gilt, 0.97, 0.5, 0.45, side, ivory, 0.32 * u);
+      } else if (part === 93) {
+        head(0.108 + 0.226 * u, 0.088 - 0.061 * u + 0.016 * cos(tau * u), 0.018 * v,
+          jadeScale, 0.87, 0.37, 1, v, gilt, u);
       } else {
-        head(0.26 + 0.21 * sin(PI * u) - 0.22 * u, -0.015 + 0.103 * sin(tau * u) + 0.004 * v,
-          side * (0.063 + 0.38 * u) + 0.004 * nz, gilt, 0.55, snow, 0.48 * u);
+        head(0.322 + 0.024 * cos(angle), 0.034 + 0.013 * sin(angle), side * (0.048 + 0.012 * sin(angle)),
+          honey, 0.87, 0.62, 0.63, side);
       }
     }
     function makeCastle(part) {
-      if (part < 14) {
-        const rim = part < 8, r = rim ? (i % 2 ? 0.84 : 0.77) : 0.82 * sqrt(u);
-        put(r * cos(angle), -0.59 + (rim ? 0.032 * (i % 2 ? -1 : 1) : 0.03 * v) - 0.115 * sin(angle) * r,
-          r * sin(angle) * 0.78, rim ? slate : stone, rim ? 0.53 : 0.38, gilt, rim ? 0.42 : 0);
-      } else if (part < 39) {
-        const side = i % 2 ? 1 : -1;
-        if (part < 33) {
-          const front = part < 28, x = front ? 0.47 * v : 0.47 * side;
-          const y = -0.56 + 0.72 * u, z = front ? 0.25 * side : 0.25 * v;
-          const opening = front && side > 0 && (x * x + y * y < 0.014 || (y < -0.22 && Math.abs(x) < 0.105));
-          put(x, y, z, stone, opening ? 0.055 : 0.29 + 0.18 * u, slate, u * 0.36);
-        } else {
-          const ridge = 1 - Math.abs(v);
-          put(0.47 * v, 0.16 + 0.205 * ridge, 0.28 * (2 * u - 1), slate, 0.55, ice, ridge);
-        }
-      } else if (part < 79) {
-        const [x, z, eave, top, radius] = towers[i % towers.length];
-        if (part < 59) {
-          const band = part >= 56;
-          const r = radius * (band ? 1.1 : 1);
-          const y = band ? eave - (i % 2) * 0.055 : (i % 5 === 4 ? 0.19 : -0.57) * (1 - u) + eave * u;
-          put(x + r * cos(angle), y, z + r * sin(angle), band ? slate : stone,
-            band ? 0.55 : 0.31 + 0.14 * sin(angle), ice, 0.35 * u);
-        } else if (part < 73) {
-          const t = sqrt(u), r = radius * 1.26 * t;
-          const rib = part >= 71, a = rib ? Math.round(angle * 4 / PI) * PI / 4 : angle;
-          put(x + r * cos(a), top + (eave - top) * t, z + r * sin(a),
-            rib ? gilt : slate, rib ? 0.44 : 0.51, violet, rib ? 0 : 0.35 * t);
-        } else if (part < 75) {
-          put(x + (i % 2 ? 0.034 * v : 0), top + 0.033 + (i % 2 ? 0 : 0.059 * v), z, gilt, 0.57);
-        } else {
-          const a = (Math.floor(random() * 7) + 0.25) * tau / 7 + v * 0.09;
-          const y = eave - 0.13 - (i % 5 === 4 ? 0 : Math.floor(random() * 3) * 0.168);
-          put(x + radius * cos(a), y + 0.068 * u, z + radius * sin(a), gilt, 0.84);
-        }
-      } else if (part < 87) {
-        const r = part < 82 ? 0.127 : 0.023 + 0.084 * Math.abs(cos(6 * angle));
-        put(r * cos(angle), 0.005 + r * sin(angle), 0.276 + 0.005 * v, gilt, 0.43, snow, 0.24 * u);
-      } else if (part < 94) {
-        const side = i % 2 ? 1 : -1, t = u * 1.55, frame = part < 92;
-        const r = frame ? 0.108 + 0.009 * v : 0.09 * random();
-        put(side * r * (1 - Math.max(0, t - 1) ** 2 / 0.55 ** 2), -0.565 + 0.228 * t, 0.283,
-          gilt, frame ? 0.61 : 0.26, amber, frame ? 0 : 0.8);
+      const side = random() < 0.5 ? -1 : 1;
+      const tower = i % towers.length;
+      const [x, z, eave, top, radius] = towers[tower];
+      const rows = tower < 3 ? 3 : tower < 7 ? 2 : 1;
+      const c = cos(angle), s = sin(angle);
+      // Lancets have parallel jambs below a pair of arcs meeting at a cusp.
+      const lancet = t => 1 - clamp((t - 0.6) / 0.4, 0, 1) ** 1.6;
+      if (part < 20) {
+        const floor = tower < 3 ? -0.20 : -0.544;
+        const y = floor + (eave - floor) * u;
+        const row = Math.floor((eave - y) / 0.152);
+        const t = (y - eave + 0.152 * row + 0.143) / 0.098;
+        const recess = row < rows && t > 0 && t < 1 && Math.abs(cos(3 * angle)) < sin(0.62 * lancet(t));
+        putNormal(c, 0, s);
+        put(x + radius * c, y, z + radius * s, stone, recess ? 0.06 : 0.84, slate, 0.36 * u);
+      } else if (part < 28 || (part >= 45 && part < 54)) {
+        // Curved spire flanks with eight radiating gold ribs and twin cornices.
+        const trim = part >= 50, rib = part >= 45 && !trim;
+        const a = rib ? Math.round(angle * 8 / tau) * tau / 8 : angle;
+        const t = rib ? u : sqrt(u);
+        const r = radius * (trim ? 1.12 : 1.29 * t * (0.77 + 0.23 * t));
+        const y = trim ? eave - (side > 0 ? 0.036 : 0) : top - (top - eave) * t;
+        putNormal(cos(a), trim ? 0 : radius * 1.29 * (0.77 + 0.46 * t) / (top - eave), sin(a));
+        put(x + r * cos(a), y, z + r * sin(a), rib ? gilt : trim ? slate : roofBlue,
+          rib ? 0.75 : 0.92, ice, trim ? 0.38 : rib ? 0 : 0.23 * t);
+      } else if (part < 37 || (part >= 54 && part < 59)) {
+        // Sample the perimeter by wall length. Leave the gate clear through the front wall.
+        const front = random() < 0.61, along = front ? 0.66 : 0.42;
+        const step = along / (front ? 10 : 6);
+        const k = front && side > 0 ? Math.sign(v || 1) * (0.16 + 0.5 * Math.abs(v)) : v * along;
+        const merlon = part >= 55;
+        const h = merlon ? (Math.round(k / step) + 0.28 * sin(angle)) * step : k;
+        const y = part < 37 ? -0.552 + 0.246 * u : merlon ? -0.306 + 0.052 * u : -0.314;
+        putNormal(front ? 0 : side, 0, front ? side : 0);
+        put(front ? h : side * 0.66, y, front ? side * 0.42 : h,
+          part < 37 ? stone : slate, 0.9, ice, merlon ? u * 0.35 : 0);
+      } else if (part === 41) {
+        putNormal(side, 0, 0);
+        put(side * 0.29, -0.31 + u * 0.482, 0.283 * v, stone, 0.93, slate, 0.29);
+      } else if (part < 45) {
+        const gable = part < 42, h = 0.29 * v;
+        const roof = 0.172 + 0.236 * (1 - Math.abs(v));
+        const y = gable ? -0.31 + u * (roof + 0.31) : roof;
+        const cutout = gable && side > 0 && h * h + (y - 0.084) ** 2 < 0.018;
+        putNormal(gable ? 0 : Math.sign(v) * 0.236, gable ? 0 : 0.29, gable ? side : 0);
+        put(h, y, gable ? 0.283 * side : 0.29 * (2 * u - 1), gable ? stone : roofBlue,
+          cutout ? 0 : 0.93, slate, gable ? 0.29 : 0.54);
+      } else if (part < 63) {
+        const jamb = part < 61, opening = 0.105 * lancet(u);
+        const h = jamb ? opening + (v > 0 ? 0.013 : 0) : opening + random() * (0.164 - opening);
+        const flank = !jamb && v < -0.4;
+        putNormal(flank ? side : 0, 0, flank ? 0 : 1);
+        put(side * (flank ? 0.164 : h), -0.552 + 0.363 * u, flank ? 0.42 + random() * 0.086 : jamb ? 0.522 : 0.506,
+          jamb ? gilt : slate, jamb ? 0.79 : 0.92);
+      } else if (part < 66) {
+        const step = Math.floor(12 * u);
+        const rail = part === 65;
+        putNormal(0, 1, 0.4);
+        put((rail ? side : v) * (0.119 + step * 0.005), -0.548 - 0.012 * step + (rail ? 0.018 : 0),
+          0.515 + 0.021 * step, rail ? gilt : ice, rail ? 0.61 : 0.74);
+      } else if (part < 70) {
+        // Paired flying buttresses spring from the nave into four outer piers.
+        const pier = part === 69;
+        const t = pier ? 1 : u;
+        const h = 0.254 + 0.224 * t;
+        const y = pier ? -0.302 + 0.19 * u : 0.164 - 0.277 * t * t;
+        putNormal(pier ? side : side * 0.554 * t, pier ? 0 : 0.224, 0.3);
+        put(side * h, y - (pier ? 0 : 0.035 * random()), (i % 2 ? 0.282 : -0.266) + v * 0.017,
+          slate, 0.96, ice, 0.5);
+      } else if (part < 78 || part === 92 || part === 93) {
+        const row = Math.floor(random() * rows);
+        const frame = part < 73, mullion = part === 73;
+        const a = PI / 2 + Math.floor(random() * 6) * tau / 6 +
+          (frame ? side : mullion ? 0 : v) * 0.204 * lancet(u);
+        const r = radius * (frame || mullion ? 1.024 : 0.975);
+        putNormal(cos(a), 0, sin(a));
+        if (part >= 92) hero();
+        put(x + r * cos(a), eave - 0.143 - 0.152 * row + 0.098 * u, z + r * sin(a),
+          frame ? gilt : mullion ? slate : candle, mullion ? 0.55 : 1.02, gilt, 0.55 * (1 - u));
+      } else if (part < 83) {
+        const ridge = part < 80;
+        const h = ridge ? 0.29 * u : 0.186 + 0.056 * (i % 2) + v * 0.016 * lancet(u);
+        putNormal(0, 0, 1);
+        put(side * h, ridge ? 0.408 - 0.236 * u : -0.177 + 0.312 * u, 0.292,
+          ridge ? ice : candle, 0.94, gilt, 0.38);
+      } else if (part < 87 || part === 91) {
+        // Twelve stained-glass petals between tracery rings and a central boss.
+        const petal = Math.floor(random() * 12);
+        const a = petal * tau / 12 + (part === 91 ? side : v) * 0.245 * sin(PI * u);
+        const ring = part === 83, r = ring ? (side > 0 ? 0.134 : 0.024) : 0.024 + 0.103 * u;
+        putNormal(0, 0, 1);
+        if (part === 91) hero();
+        put(r * cos(ring ? angle : a), 0.084 + r * sin(ring ? angle : a), 0.302,
+          ring || part === 91 ? gilt : glass[petal % 4], 1.07);
+      } else if (part < 90) {
+        const r = 0.823 + 0.018 * v;
+        putNormal(c, 0.4, s / 0.79);
+        put(r * c, -0.551 - 0.081 * u, 0.79 * r * s, stone, 0.83, ice, u < 0.14 ? 0.61 : 0);
+      } else if (part < 95) {
+        const tip = part === 90;
+        if (tip) hero();
+        putNormal(nx, v, nz);
+        put(x + (tip ? 0.012 * nx : 0), top + (tip ? v * 0.018 : 0.077 * u),
+          z + (tip ? 0.012 * nz : 0), gilt, tip ? 1.24 : 0.73);
+      } else if (part < 97) {
+        setPhase(u);
+        putNormal(-0.55 * cos(7 * u), 0, 1);
+        put(x + 0.114 * u, top + 0.056 + 0.019 * v * (1 - u) + 0.009 * sin(7 * u),
+          z + 0.012 * sin(7 * u), honey, 0.91, gilt, u);
       } else {
-        const row = Math.floor(random() * 4);
-        put((i % 2 ? 1 : -1) * (0.19 + 0.066 * (i % 3 === 0 ? 1 : 0) + 0.011 * v),
-          -0.445 + row * 0.153 + 0.065 * u, 0.261, gilt, 0.68);
+        const r = part === 97 ? 0.939 : 0.84 + 0.093 * u;
+        putNormal(0, 1, 0);
+        put(r * c, -0.636 + 0.004 * v, 0.79 * r * s, part === 97 ? ice : stone,
+          part === 97 ? 0.63 : 0.49, candle, Math.max(0, cos(16 * angle)) ** 8 * 0.52);
       }
     }
     const ivory = [1.55, 1.50, 1.42], plumeGold = [1.62, 1.24, 0.52];
@@ -460,31 +639,97 @@
       put(side * px, py, pz, tier ? ivory : plumeGold, sheen, tip, clamp((u - 0.16) * 1.45, 0, 1));
     }
     function makeLandscape(part) {
-      if (part >= 72) {
-        // Shallow viewing angle keeps the water readable even with the camera level.
-        const ripple = part >= 94, k = i % 5;
-        const r = 0.045 + 0.033 * k;
-        const x = ripple ? 0.21 + r * cos(angle) + 0.003 * v : 1.05 * v;
-        const z = ripple ? 0.385 + 0.69 * r * sin(angle) : 0.015 + 0.565 * u;
-        const wave = sin(95 * z + 4 * sin(7 * x));
-        put(x, -0.36 - 0.42 * z + 0.009 * wave, z, ripple ? sunrise : river,
-          ripple ? 0.62 : 0.66 + 0.23 * wave, ice, ripple ? 0 : 0.19 * u);
-        return;
+      if (part < 70) {
+        // 45% folded faces, 13% skyline (4% gilded), 12% diagonal axe-cut strokes.
+        const crown = part >= 45 && part < 49, edge = part >= 45 && part < 58;
+        const stroke = part >= 58;
+        const range = ranges[Math.floor(random() * (crown ? 3 : 4))];
+        const { ridge, z, depth, lean, rock } = range;
+        const count = ridge.length - 1;
+        const s = crown ? range.crowns[Math.floor(4 * random())] + 0.85 * v
+          : stroke ? (Math.floor(count * 3 * random()) + 0.5) / 3 : random() * count;
+        const k = Math.floor(s), f = s - k, a = ridge[k], b = ridge[k + 1];
+        const t = edge ? 0 : u, dx = b[0] - a[0], dy = b[1] - a[1];
+        const h = a[1] + f * dy + 0.011 * sin(13 * s) + 0.005 * sin(26 * s);
+        const base = -0.34 - 0.37 * (z + depth);
+        // Triangular flutes cut along oblique seams in a convex rock face.
+        const q = (3 * s) % 1, cut = 1 - 4 * Math.abs(q - 0.5);
+        const relief = 0.007 + 0.024 * sin(PI * t);
+        const x = a[0] + f * dx + lean * t + 0.029 * sin(1.6 * s) * t;
+        const y = h + (base - h) * t;
+        const faceZ = z + depth * t * (1.62 - 0.62 * t) + 0.042 * sin(1.4 * s) + relief * cut;
+        // Cross the downhill tangent with the along-ridge tangent at the sample.
+        const xs = dx + 0.0464 * cos(1.6 * s) * t;
+        const ys = (dy + 0.143 * cos(13 * s) + 0.13 * cos(26 * s)) * (1 - t);
+        const zs = 0.0588 * cos(1.4 * s) + (q < 0.5 ? 12 : -12) * relief;
+        const xt = lean + 0.029 * sin(1.6 * s), yt = base - h;
+        const zt = depth * (1.62 - 1.24 * t) + 0.024 * PI * cos(PI * t) * cut;
+        putNormal(yt * zs - zt * ys, zt * xs - xt * zs, xt * ys - yt * xs);
+        if (crown) {
+          hero();
+          put(x, y, faceZ, sunrise, 1.06);
+        } else {
+          const tint = edge ? 1 : clamp(0.76 - 0.56 * t + 0.19 * cut + 0.13 * sin(6 * s), 0, 1);
+          put(x, y, faceZ, rock, edge ? 1.05 : stroke ? 0.91 : 0.80, range.edge, tint);
+        }
+      } else if (part < 77) {
+        // Four-sided waterside pavilion with a curved tiled roof and raised corners.
+        const cx = -0.49, cz = 0.235, side = random() < 0.5 ? -1 : 1;
+        if (part < 73) {
+          const a = Math.floor(random() * 4) * PI / 2;
+          const t = part === 70 ? 1 : u, lip = v * v * t ** 3;
+          const x = t * (cos(a) - v * sin(a)), z = t * (sin(a) + v * cos(a));
+          putNormal(0.83 * cos(a) + 0.65 * v * t * sin(a), 1, 0.83 * sin(a) - 0.65 * v * t * cos(a));
+          put(cx + 0.145 * x, 0.104 - 0.138 * t + 0.051 * lip, cz + 0.102 * z,
+            part === 70 ? jade : [0.10, 0.49, 0.52], 0.91, ice, part === 70 ? 0.32 : 0.05);
+        } else if (part === 73) {
+          put(cx + 0.128 * v, -0.147 + (u < 0.34 ? 0.026 : 0), cz + side * 0.083, sand, 0.77);
+        } else if (part < 76) {
+          const back = random() < 0.5 ? -1 : 1;
+          putNormal(side, 0, back);
+          put(cx + side * 0.088, -0.145 + 0.136 * u, cz + back * 0.060, amber, 0.84, sand, u);
+        } else {
+          putNormal(nx, v, nz);
+          put(cx + side * 0.055 + nx * 0.012, -0.058 + v * 0.021, cz + 0.071 + nz * 0.012,
+            honey, 0.92, sunrise, 1 - v * v);
+        }
+      } else if (part < 83) {
+        // Masonry arch, two handrails and evenly spaced balusters across the inlet.
+        const side = random() < 0.5 ? -1 : 1;
+        const t = part === 82 ? Math.round(8 * v) / 8 : v;
+        const arch = sqrt(1 - t * t), y = -0.411 + 0.136 * arch;
+        const rise = part === 82 ? 0.042 * u : part === 81 ? 0.042 : part < 79 ? -0.024 : -0.024 * u;
+        putNormal(t * 0.48, arch, side);
+        put(t * 0.29, y + rise, 0.19 + 0.036 * side, part === 81 ? sand : ice,
+          part === 81 ? 0.84 : 0.63, jade, 0.46 * u);
+      } else if (part < 86) {
+        // A single curved wooden skiff with a standing poler.
+        if (part === 85) {
+          if (v < 0) put(0.145 + 0.09 * u, -0.53 + 0.109 * u, 0.54, sand, 0.74);
+          else put(0.211 + 0.012 * nx, -0.483 + 0.035 * v, 0.52 + 0.012 * nz, amber, 0.75);
+        } else {
+          const beam = sqrt(1 - v * v);
+          putNormal(v, -0.5, sin(angle));
+          put(0.23 + 0.118 * v, -0.511 + 0.031 * v * v - 0.016 * beam * Math.abs(cos(angle)),
+            0.52 + 0.029 * beam * sin(angle), ochre, 0.96, sand, Math.abs(sin(angle)));
+        }
+      } else if (part < 94) {
+        const z = -0.21 + 0.90 * u;
+        const bend = 0.13 * sin(7.3 * z - 0.83), x = bend + (0.065 + 0.69 * u ** 1.8) * v;
+        const wave = sin(117 * z + 3.5 * sin(5 * x));
+        putNormal(0.06 * sin(5 * x), 1, 0.37 - 0.19 * wave);
+        put(x, -0.34 - 0.37 * z + 0.004 * wave, z, river, 0.78 + 0.28 * wave, ice, 0.29 * u);
+      } else if (part < 97) {
+        const r = 0.057 + 0.035 * Math.floor(5 * u);
+        const z = 0.52 + 0.46 * r * sin(angle);
+        putNormal(0, 1, 0.37);
+        put(0.23 + 1.09 * r * cos(angle), -0.34 - 0.37 * z, z, sunrise, 0.48, river, 0.28 + r);
+      } else {
+        const [x, y, z, width] = valleyClouds[Math.floor(random() * valleyClouds.length)];
+        const billow = (1 - v * v) * (0.013 * sin(7 * v) + 0.009 * cos(12 * v));
+        put(x + width * v, y + billow + 0.016 * v + (u < 0.28 ? 0.009 : 0), z,
+          sunrise, 0.35 + 0.27 * (1 - v * v));
       }
-      const layer = i % 3, x = 1.05 * v;
-      const offset = x + 0.16 * layer;
-      // Staggered Gaussian ridges with smaller folds and gullies on each face.
-      const ridge = 0.15 + 0.58 * bell((offset + 0.63) / 0.17) + 0.40 * bell((offset + 0.33) / 0.12)
-        + 0.91 * bell((offset - 0.06) / 0.21) + 0.46 * bell((offset - 0.42) / 0.12)
-        + 0.63 * bell((offset - 0.74) / 0.19) + 0.34 * bell((offset - 1.12) / 0.11);
-      const t = part < 7 ? 0.5 + noise() * 0.023 : u;
-      const z = -0.58 + 0.215 * layer + 0.21 * t;
-      const fold = 0.07 * sin(31 * x + 4 * t) + 0.047 * sin(56 * x - 3 * t) + 0.026 * cos(119 * x + t);
-      const h = bell((t - 0.5) / 0.29) * (1 - layer * 0.26);
-      const y = -0.36 - 0.31 * z + (ridge + fold) * h + 0.009 * noise();
-      const tint = clamp(h + fold + 0.12 * sin(22 * x), 0, 1);
-      if (tint < 0.7) put(x, y, z, foothill, 0.77, jade, tint / 0.7);
-      else put(x, y, z, jade, 0.85, sunrise, (tint - 0.7) / 0.3);
     }
     function makeWhale(part) {
       const sea = [0.24, 1.22, 1.58], pearl = [1.45, 1.48, 1.60], indigo = [0.42, 0.58, 1.45];
@@ -493,6 +738,12 @@
       function skin(t, h, d, tint, weight, end, mix) {
         const bank = 0.17 + 0.42 * Math.min(1, t) ** 3;
         const y = 0.31 - 0.79 * t + 0.26 * t * t - 0.08 * sin(PI * t);
+        const sy = h / 0.91 ** 2;
+        const ny = sy * cos(bank) - d * sin(bank), nz = sy * sin(bank) + d * cos(bank);
+        const slope = -0.79 + 0.52 * t - 0.08 * PI * cos(PI * t);
+        const dr = t < 0.21 ? 0.31 ** 2 * (1 - t / 0.21) / 0.21 :
+          -Math.hypot(h / 0.91, d) * 6 * 0.269 * (t - 0.21) * (1 - t) / 0.79 ** 3;
+        putNormal((dr + slope * ny) / 1.94, ny, nz);
         put(1.07 - 1.94 * t, y + h * cos(bank) - d * sin(bank),
           h * sin(bank) + d * cos(bank), tint, weight, end, mix);
       }
@@ -606,60 +857,129 @@
             0.105, 0, dust ? ornaments[i % 4] : (u < 0.5 ? snow : gold), 0.76, -0.82, dust ? 0.09 : 0.016);
         }
       } else if (name === 'prince') {
-        if (part < 19) {
-          put(0.39 * nx, -0.46 + 0.39 * v, 0.39 * nz, ochre, 0.65 + 0.53 * light, sand, light);
+        if (part < 18) {
+          // B-612 微型小行星（外法线 + 3 座火山口地貌）
+          const x = 0.39 * nx, y = 0.39 * v, z = 0.39 * nz;
+          put(x, -0.46 + y, z, ochre, 0.56 + 0.44 * light, sand, light);
+          putNormal(nx, v, nz);
         } else if (part < 22) {
-          const k = i % 3, r = 0.043 + k * 0.015 + noise() * 0.009;
-          const x = [-0.19, 0.13, -0.04][k] + r * cos(angle);
+          const k = i % 3, r = 0.046 + k * 0.016 + noise() * 0.008;
+          const x = [-0.19, 0.14, -0.04][k] + r * cos(angle);
           const y = [0.13, 0.045, -0.18][k] + r * sin(angle);
-          put(x, -0.46 + y, sqrt(0.39 ** 2 - x * x - y * y), gold, 0.32);
-        } else if (part < 24) ring(0.49 + noise() * 0.012, 0.29, 0.23, gold, 0.52, -0.46);
-        else if (part < 27) {
-          put(-0.05 + 0.015 * sin(u * PI) + nx * 0.007, -0.08 + u * 0.31, nz * 0.007, leaf, 0.6);
-        } else if (part < 32) {
+          const cz = sqrt(Math.max(0.001, 0.39 ** 2 - x * x - y * y));
+          put(x, -0.46 + y, cz, gold, 0.46, sand, 0.45);
+          putNormal(x, y, cz);
+        } else if (part < 25) {
+          // 玫瑰带刺茎干
+          const sx = -0.12 + 0.016 * sin(u * PI) + nx * 0.006;
+          const sy = -0.09 + u * 0.30, sz = nz * 0.006;
+          put(sx, sy, sz, leaf, 0.62);
+          putNormal(nx, 0.1, nz);
+        } else if (part < 30) {
+          // 脉络清晰的翡翠玫瑰叶
           const side = i % 2 ? 1 : -1, w = v * sin(PI * u);
-          put(-0.04 + side * u * 0.134, 0.038 + side * 0.041 + 0.084 * u + 0.036 * w,
-            0.04 * sin(PI * u) - 0.027 * w, leaf, 0.65 + 0.25 * (1 - Math.abs(v)));
+          put(-0.115 + side * u * 0.138, 0.02 + side * 0.036 + 0.082 * u + 0.034 * w,
+            0.038 * sin(PI * u) - 0.026 * w, leaf, 0.68 + 0.24 * (1 - Math.abs(v)));
+          putNormal(side * 0.2, 0.72, 0.65);
         } else if (part < 52) {
-          // Cupped inner petals, rolled lips and a flower inclined towards the viewer.
-          const petal = Math.floor(random() * 18), layer = sqrt(petal / 18);
-          const a = petal * goldenAngle + v * (1.05 - 0.47 * layer) + u * 0.58;
-          const lip = u ** 6, r = 0.008 + layer * (0.04 + 0.121 * u) + 0.026 * lip;
-          const h = 0.193 + u * (0.177 - 0.054 * layer) - 0.042 * v * v - 0.031 * lip * layer;
-          const x = -0.05 + r * cos(a), y = h - r * sin(a) * 0.52;
-          const z = r * sin(a) * 0.86 + (h - 0.19) * 0.5;
-          if (u > 0.91) put(x, y, z, scarlet, 0.74, pink, (u - 0.91) / 0.09);
-          else put(x, y, z, ruby, 0.21 + 0.18 * lip, scarlet, layer);
-        } else if (part < 55) {
-          put(-0.05 + 0.252 * cos(angle), -0.08 + noise() * 0.009, 0.252 * sin(angle), gold, 0.5);
-        } else if (part < 70) {
-          const stripe = part < 60;
-          const a = stripe ? [0.17, 2.94, 2.63, 0.53][i % 4] + noise() * 0.023 : angle;
-          const arc = Math.max(0, u - 0.5) * PI, r = 0.25 * cos(arc);
-          put(-0.05 + r * cos(a), -0.08 + Math.min(u, 0.5) * 0.76 + 0.25 * sin(arc),
-            r * sin(a), ice, stripe ? 0.41 : 0.105);
-        } else if (part < 88) {
-          // Original observatory keeper: a spherical visor and twin comet trails on a flight pack.
-          if (part < 74) {
-            put(0.288 + 0.065 * nx, 0.204 + 0.063 * v, 0.067 * nz,
-              nx < -0.28 ? cyan : ice, nx < -0.28 ? 0.19 : 0.37);
-          } else if (part < 79) {
-            const r = 0.037 + 0.036 * u;
-            put(0.29 + 0.04 * u + r * cos(angle), 0.148 - 0.17 * u, r * sin(angle),
-              [0.38, 0.72, 1.35], 0.53);
-          } else if (part < 82) {
-            put(0.291 + (i % 2 ? 1 : -1) * (0.018 + 0.02 * u) + nx * 0.012,
-              0.003 - 0.164 * u, nz * 0.015, ice, 0.41);
+          // 24 瓣层叠卷边红玫瑰（深丝绒酒红内瓣 -> 绯红粉卷边 + 边缘星芒）
+          const petal = Math.floor(random() * 24), layer = sqrt(petal / 24);
+          const a = petal * goldenAngle + v * (1.02 - 0.44 * layer) + u * 0.54;
+          const lip = u ** 5, r = 0.007 + layer * (0.044 + 0.128 * u) + 0.028 * lip;
+          const h = 0.185 + u * (0.185 - 0.056 * layer) - 0.042 * v * v - 0.030 * lip * layer;
+          const rx = r * cos(a), ry = h - r * sin(a) * 0.48, rz = r * sin(a) * 0.88 + (h - 0.18) * 0.45;
+          if (u > 0.90) {
+            put(-0.12 + rx, ry, rz, scarlet, 0.86, pink, (u - 0.90) / 0.10);
+            if (u > 0.965 && i % 5 === 0) hero();
           } else {
-            const side = i % 2 ? 1 : -1;
-            put(0.34 + u * (0.5 + 0.055 * side), 0.107 + u * 0.24 + v * 0.013 +
-              0.055 * sin(3.6 * PI * u + side * 0.52), -0.06 * sin(PI * u) + side * 0.023,
-              [1.7, 1.3, 0.38], 0.55);
+            put(-0.12 + rx, ry, rz, ruby, 0.26 + 0.24 * lip, scarlet, layer);
+          }
+          putNormal(cos(a) * 0.75, 0.55, sin(a) * 0.75 + 0.35);
+        } else if (part < 55) {
+          // 玻璃罩底座鎏金环
+          put(-0.12 + 0.255 * cos(angle), -0.09 + noise() * 0.007, 0.255 * sin(angle), gold, 0.64);
+          putNormal(cos(angle), 0.2, sin(angle));
+        } else if (part < 63) {
+          // 晶莹玻璃罩：仅刻画高光棱线与顶部弧面反光，不遮挡内部红玫瑰！
+          const stripe = part < 59;
+          const a = stripe ? [0.22, 2.92, 2.55, 0.58][i % 4] + noise() * 0.018 : angle;
+          const arc = Math.max(0, u - 0.5) * PI, r = 0.252 * cos(arc);
+          const gx = -0.12 + r * cos(a), gy = -0.09 + Math.min(u, 0.5) * 0.74 + 0.252 * sin(arc), gz = r * sin(a);
+          put(gx, gy, gz, ice, stripe ? 0.54 : 0.13, snow, stripe ? 0.45 : 0.2);
+          putNormal(cos(a), sin(arc), sin(a));
+        } else if (part < 88) {
+          // 原创立体小王子：侧脸轮廓 + 飘逸金发 + 皇室深蓝长风衣 + 伸手凝望玫瑰 + 迎风飘动长围巾！
+          if (part < 68) {
+            // 侧脸与头部轮廓（朝向左侧红玫瑰微微低头凝望）
+            const hx = 0.26 + 0.056 * nx, hy = 0.225 + 0.060 * v, hz = 0.058 * nz;
+            put(hx, hy, hz, [1.38, 1.12, 0.94], 0.52, gold, 0.16);
+            putNormal(nx, v, nz);
+          } else if (part < 73) {
+            // 飘逸凌乱的璀璨金发发簇
+            const tuft = i % 9, ta = -0.6 + tuft * 0.36;
+            const len = (0.045 + (tuft % 3) * 0.022) * u;
+            const hx = 0.265 + 0.055 * cos(ta) + len * cos(ta - 0.35) + 0.01 * nx;
+            const hy = 0.255 + 0.042 * sin(ta) + len * (0.4 + 0.45 * sin(ta));
+            const hz = 0.045 * nz + 0.02 * sin(tuft);
+            put(hx, hy, hz, [1.68, 1.34, 0.48], 0.78, snow, u * 0.24);
+            putNormal(cos(ta), 0.6, nz);
+            if (u > 0.92 && i % 6 === 0) hero();
+          } else if (part < 79) {
+            // 皇室靛蓝长风衣（带立体衣褶与微敞下摆 + 翡翠领边）
+            const fold = 0.008 * sin(angle * 7);
+            const r = 0.036 + 0.056 * u + fold;
+            const px = 0.265 + 0.018 * u + r * cos(angle), py = 0.165 - 0.255 * u, pz = r * sin(angle);
+            const trim = u < 0.14 || u > 0.92;
+            put(px, py, pz, trim ? leaf : [0.24, 0.48, 1.28], trim ? 0.72 : 0.62, gold, trim ? 0.35 : 0.12);
+            putNormal(cos(angle), 0.12, sin(angle));
+          } else if (part < 81) {
+            // 伸向红玫瑰的温柔手臂与双腿站姿
+            if (i % 2 === 0) {
+              // 伸向左前方红玫瑰的细长手臂
+              const ax = 0.245 - 0.145 * u + 0.008 * nx, ay = 0.135 - 0.025 * sin(PI * u) + 0.008 * v, az = 0.03 * u + 0.008 * nz;
+              put(ax, ay, az, [0.34, 0.62, 1.38], 0.68, gold, u > 0.85 ? 0.5 : 0);
+              putNormal(0, 0.5, 0.85);
+            } else {
+              const leg = i % 4 === 1 ? -1 : 1;
+              put(0.268 + leg * (0.024 + 0.012 * u) + nx * 0.011, -0.088 - 0.125 * u, nz * 0.011,
+                [0.28, 0.42, 0.96], 0.52);
+              putNormal(nx, 0, nz);
+            }
+          } else {
+            // 迎风飘扬的长金围巾（GPU 实时微风波浪动画！）
+            const ribbon = i % 2 ? 1 : -1;
+            const sx = 0.295 + u * (0.56 + 0.06 * ribbon);
+            const sy = 0.148 + u * 0.16 + v * 0.016 + 0.052 * sin(3.2 * PI * u + ribbon * 0.45);
+            const sz = -0.05 * sin(PI * u) + ribbon * 0.018 + 0.008 * nz;
+            put(sx, sy, sz, [1.72, 1.34, 0.40], 0.72, snow, u > 0.85 ? 0.25 : 0);
+            putNormal(0, 0.45, 0.88);
+            setPhase(u);
           }
         } else if (part < 95) {
+          // 蜷卧在 B-612 左侧山坡上的小小金狐狸（尖耳 + 卷尾 + 白尾尖）
+          const fx0 = -0.25, fy0 = -0.18, fz0 = 0.22;
+          if (part < 91) {
+            const bx = fx0 + 0.078 * nx, by = fy0 + 0.048 * v, bz = fz0 + 0.055 * nz;
+            put(bx, by, bz, [1.52, 0.72, 0.22], 0.66, honey, 0.45);
+            putNormal(nx, v, nz);
+          } else if (part < 93) {
+            const ear = i % 2 ? 1 : -1;
+            put(fx0 + 0.045 + ear * 0.018 * (1 - u), fy0 + 0.045 + 0.042 * u, fz0 + 0.012 * nz,
+              [1.62, 0.86, 0.30], 0.74);
+            putNormal(0, 0.4, 0.9);
+          } else {
+            const ta = u * 2.4;
+            const tip = u > 0.75;
+            put(fx0 - 0.045 - 0.075 * sin(ta), fy0 - 0.015 + 0.032 * cos(ta), fz0 + 0.045 * u,
+              tip ? snow : [1.58, 0.76, 0.24], tip ? 0.84 : 0.68);
+            putNormal(-sin(ta), 0.3, 0.85);
+          }
+        } else {
+          // 环绕 B-612 的 9 颗许愿星（仅此处点亮钻石星芒）
           const k = i % 9;
-          star(wishes[k][0], wishes[k][1], 0.21 * sin(k), 0.047 + k % 3 * 0.019, [1.5, 1.25, 0.72]);
-        } else ring(0.92 + noise() * 0.016, 0.31, 0.67, gold, 0.65);
+          star(wishes[k][0], wishes[k][1], 0.21 * sin(k), 0.042 + k % 3 * 0.016, [1.55, 1.28, 0.74]);
+          if (u > 0.86) hero();
+        }
       } else if (name === 'butterfly') {
         makeButterfly(part);
       } else if (name === 'castle') {
@@ -755,10 +1075,10 @@
     }
   }
 
-  generate(shape);
-  points.set(target);
-  colors.set(targetColor);
-  for (let index = 0; index < MAX_COUNT; index++) {
+  let initialized = 0;
+  function initializeParticles(count) {
+    for (let index = initialized; index < count; index++) {
+      seeds[index] = random();
     const k = index % shells.length, shell = shells[k];
     const base = index * 4;
     fireOrigin[base] = shell[0];
@@ -770,9 +1090,18 @@
     space[index * 3] = radial * cos(phase);
     space[index * 3 + 1] = radius * latitude;
     space[index * 3 + 2] = radial * sin(phase);
+    }
+    initialized = count;
   }
-  for (let index = MAX_COUNT; index < steady; index++) {
-    points.set([random() * 2 - 1, random() * 2 - 1, random(), -2], index * 4);
+  initializeParticles(activeCount);
+  generate(shape);
+  points.set(target.subarray(0, activeCount * 4));
+  colors.set(targetColor.subarray(0, activeCount * 3));
+  for (let index = MAX_COUNT; index < total; index++) {
+    seeds[index] = random();
+    traits[index * 2] = Number(random() < 0.095);
+    normals[index * 3 + 2] = 1;
+    if (index < steady) points.set([random() * 2 - 1, random() * 2 - 1, random(), -2], index * 4);
   }
 
   const sparks = Array.from({ length: fireworks }, () => {
@@ -807,7 +1136,7 @@
   }
 
   const vertex = `
-    attribute vec3 position, space, aColor;
+    attribute vec3 position, space, aColor, aNormal;
     attribute vec4 aFireOrigin;
     attribute float aMix, seed;
     attribute vec2 aSparkle;
@@ -816,7 +1145,7 @@
     uniform float expansion, uSize, uBreath, uNative, uFire, uExposure, uSparkle, uBokeh, uBeat;
     uniform float uButterfly, uLandscape, uRainbow, uVortex, uGain;
     uniform vec4 uSculpt; // wings, dragon, whale, Ferris wheel morph weights
-    uniform float uWheelAngle, uText;
+    uniform float uWheelAngle, uText, uPrince, uCastle, uShaded;
     uniform mediump vec2 uFlash;
     uniform vec3 first, second, third;
     varying mediump vec3 color;
@@ -868,10 +1197,11 @@
           illuminate(vec3(position.xy, 0.0));
           gl_PointSize = clamp((position.z + flare * 4.0) * view.w, 1.0, 36.0);
         } else {
-          light = (0.29 + pulse * 0.12) * (0.45 + seed);
-          color = mix(vec3(0.72, 0.81, 1.0), first, 0.23);
+          // 压低背景星亮度约 52%，让黑丝绒底上的前景雕塑如宝石般璀璨
+          light = (0.14 + pulse * 0.055) * (0.45 + seed);
+          color = mix(vec3(0.68, 0.78, 1.0), first, 0.20);
           illuminate(position);
-          gl_PointSize = clamp((1.4 + 3.2 * position.z + flare * 5.0) * view.w, 1.0, 36.0);
+          gl_PointSize = clamp((1.1 + 2.4 * position.z + flare * 3.8) * view.w, 1.0, 28.0);
         }
         return;
       }
@@ -879,7 +1209,8 @@
       float tint = clamp(0.5 - pos.y * 0.36 + (seed - 0.5) * 0.57, 0.0, 1.0);
       vec3 dye = mix(mix(first, second, smoothstep(0.0, 0.5, tint)), third, smoothstep(0.5, 1.0, tint));
       color = mix(dye, aColor, 0.955 * uNative);
-      float part = aSparkle.y;
+      float part = floor(aSparkle.y);
+      float phaseT = fract(aSparkle.y);
       if (uSculpt.x > 0.0) {
         if (part < 90.0) {
           float side = sign(pos.x);
@@ -899,7 +1230,7 @@
         }
       }
       if (uSculpt.y > 0.0) {
-        float spine = part < 62.0 ? fract(seed * 41.0) : (part < 68.0 ? 0.12 : (part < 74.0 ? 0.54 : 0.0));
+        float spine = phaseT > 0.001 ? phaseT : (part < 62.0 ? fract(seed * 41.0) : (part < 68.0 ? 0.12 : (part < 74.0 ? 0.54 : 0.0)));
         float swim = time * 2.2 - spine * 12.0;
         if (part >= 95.0) {
           vec3 pearl = pos - vec3(0.68, 0.40, 0.73);
@@ -908,7 +1239,17 @@
           pos = mix(pos, vec3(0.68, 0.40, 0.73) + pearl * (0.96 + 0.11 * heat), uSculpt.y);
           color *= 1.0 + uSculpt.y * 0.46 * heat;
         }
-        pos += uSculpt.y * (0.038 + 0.10 * spine) * vec3(cos(swim), sin(swim), 0.75 * sin(swim + 0.6));
+        pos += uSculpt.y * (0.032 + 0.088 * spine) * vec3(cos(swim), sin(swim), 0.75 * sin(swim + 0.6));
+      }
+      if (uPrince > 0.0 && part >= 81.0 && part < 88.0) {
+        // 小王子金色长围巾迎风柔和波浪飘动
+        float sw = phaseT * phaseT;
+        pos.y += uPrince * 0.042 * sw * sin(time * 3.2 - phaseT * 6.5);
+        pos.z += uPrince * 0.034 * sw * cos(time * 2.6 - phaseT * 5.2);
+      }
+      if (uCastle > 0.0 && part >= 88.0) {
+        // 城堡塔尖旗帜轻柔飘舞
+        pos.z += uCastle * 0.018 * sin(time * 4.2 + pos.x * 16.0);
       }
       if (uSculpt.z > 0.0) {
         if (part < 92.0) {
@@ -984,12 +1325,22 @@
       }
       pos = rotation * pos;
       float depth = 3.8 / max(0.15, 3.8 - pos.z);
-      float blur = smoothstep(0.2, 1.1, abs(pos.z - 0.16)) * uBokeh;
+      float blur = smoothstep(0.24, 1.15, abs(pos.z - 0.16)) * uBokeh;
+      // 3D 法线明暗 + 背面衰减（迎光面璀璨如宝石、背光面自然沉暗，立体饱满绝不发暗！）
+      float shade = 1.0;
+      if (uShaded > 0.01) {
+        vec3 vn = normalize(rotation * aNormal);
+        float key = clamp(dot(vn, normalize(vec3(-0.32, 0.54, 0.78))), 0.0, 1.0);
+        float front = smoothstep(-0.46, 0.22, vn.z);
+        float rim = pow(1.0 - abs(vn.z), 2.1);
+        float sculpted = mix(0.38, 1.32, front) * (0.76 + 0.58 * key) + rim * 0.48;
+        shade = mix(1.0, sculpted, uShaded * (1.0 - clamp(expansion, 0.0, 1.0)));
+      }
       gl_Position = vec4(pos.xy * view.xy * depth * motion.z + vec2(0.0, view.z), 0.0, 1.0);
-      light = (0.57 + 0.115 * pulse + uBeat * 0.28 + flare * 0.42 + expansion * 0.3) * min(depth, 1.6)
-        * (1.0 - min(0.75, blur * 0.48)) * aMix * fade * uExposure;
+      light = (0.96 + 0.14 * pulse + uBeat * 0.28 + flare * 0.56 + expansion * 0.28) * min(depth, 1.65)
+        * (1.0 - min(0.66, blur * 0.42)) * aMix * fade * uExposure * shade;
       illuminate(pos);
-      gl_PointSize = clamp((2.4 + seed * 2.4 + blur * 1.5 + flare * 10.0) * min(depth, 1.7) * view.w * uSize, 1.0, 36.0);
+      gl_PointSize = clamp((2.4 + seed * 2.1 + blur * 1.1 + flare * 10.5) * min(depth, 1.68) * view.w * uSize, 1.0, 34.0);
     }`;
   const fragment = `
     precision mediump float;
@@ -1001,15 +1352,16 @@
     void main() {
       vec2 offset = abs(gl_PointCoord * 2.0 - 1.0);
       float dist = dot(offset, offset);
-      float core = exp(-(16.0 + 56.0 * flare) * dist);
-      float halo = 0.22 * exp(-5.8 * dist);
-      float bloom = 0.077 * exp(-2.6 * dist) * mix(1.0, 1.24, uCinema);
+      // 黑丝绒上的宝石光：高对比锐利星核 + 饱满宝石光环 + 拒绝发灰泛白
+      float core = exp(-(18.0 + 54.0 * flare) * dist);
+      float halo = 0.24 * exp(-6.2 * dist);
+      float bloom = 0.068 * exp(-2.9 * dist) * mix(1.0, 1.24, uCinema);
       float ray = 1.0 - max(offset.x, offset.y);
-      float rays = exp(-32.0 * min(offset.x, offset.y)) * flare * ray * mix(0.94, 1.12, uCinema);
+      float rays = exp(-34.0 * min(offset.x, offset.y)) * flare * ray * mix(0.96, 1.16, uCinema);
       float glow = (core + uGlow * (halo + bloom + rays)) * (1.0 - smoothstep(0.58, 1.0, dist));
       float alpha = glow * light;
-      if (uFlash.x > 2.5) alpha = clamp(alpha, 0.0, 0.84);
-      vec3 chroma = max(vec3(0.0), mix(vec3(dot(color, vec3(0.299, 0.587, 0.114))), color, 1.12));
+      if (uFlash.x > 2.5) alpha = clamp(alpha, 0.0, 0.88);
+      vec3 chroma = max(vec3(0.0), mix(vec3(dot(color, vec3(0.299, 0.587, 0.114))), color, 1.24));
       gl_FragColor = vec4(mix(chroma, vec3(1.0, 0.97, 0.91), core * 0.14), alpha);
     }`;
 
@@ -1047,20 +1399,16 @@
       gl.bufferData(gl.ARRAY_BUFFER, data, usage);
       return handle;
     }
-    buffer(seeds, gl.STATIC_DRAW);
+    const seedBuffer = buffer(seeds, gl.DYNAMIC_DRAW);
     attribute('seed', 1, 0, 0);
-    // Pack the stable shape region with sparkle to stay at seven WebGL1 attributes.
-    const traits = new Float32Array(total * 2);
-    for (let i = 0; i < total; i++) {
-      traits[i * 2] = sparkle[i];
-      traits[i * 2 + 1] = partOf(i);
-    }
-    buffer(traits, gl.STATIC_DRAW);
+    const traitBuffer = buffer(traits, gl.DYNAMIC_DRAW);
     attribute('aSparkle', 2, 0, 0);
-    buffer(space, gl.STATIC_DRAW);
+    const spaceBuffer = buffer(space, gl.DYNAMIC_DRAW);
     attribute('space', 3, 0, 0);
-    buffer(fireOrigin, gl.STATIC_DRAW);
+    const fireBuffer = buffer(fireOrigin, gl.DYNAMIC_DRAW);
     attribute('aFireOrigin', 4, 0, 0);
+    const normalBuffer = buffer(normals, gl.DYNAMIC_DRAW);
+    attribute('aNormal', 3, 0, 0);
     // WebGL validates every enabled attribute for the background/effects draw as well.
     const colorBuffer = buffer(total * 3 * Float32Array.BYTES_PER_ELEMENT, gl.DYNAMIC_DRAW);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, colors);
@@ -1072,7 +1420,7 @@
     for (const name of ['view', 'motion', 'rotation', 'expansion', 'first', 'second', 'third',
       'uSize', 'uGlow', 'uBreath', 'uNative', 'uFire', 'uExposure', 'uSparkle', 'uBokeh', 'uBeat',
       'uButterfly', 'uLandscape', 'uRainbow', 'uVortex', 'uFlash', 'uGain',
-      'uSculpt', 'uWheelAngle', 'uText', 'uCinema']) {
+      'uSculpt', 'uWheelAngle', 'uText', 'uPrince', 'uCastle', 'uShaded', 'uCinema']) {
       uniforms[name] = gl.getUniformLocation(program, name);
     }
     // 电影级透明粒子拖尾残影衰减程序（保留底部星云与流星透明透出！）
@@ -1096,10 +1444,19 @@
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
 
     const posLoc = gl.getAttribLocation(program, 'position');
-    let applied, visiblePoints, visibleColors, trailSafe = true, checked = false;
+    let applied, visiblePoints, visibleColors, visibleTraits, visibleNormals, uploadedInit = initialized, trailSafe = true, checked = false;
     const effects = points.subarray(steady * 4);
     return (magnify, changed, wind) => {
       gl.viewport(0, 0, width, height);
+      if (initialized > uploadedInit) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, seedBuffer);
+        gl.bufferSubData(gl.ARRAY_BUFFER, uploadedInit * 4, seeds.subarray(uploadedInit, initialized));
+        gl.bindBuffer(gl.ARRAY_BUFFER, spaceBuffer);
+        gl.bufferSubData(gl.ARRAY_BUFFER, uploadedInit * 12, space.subarray(uploadedInit * 3, initialized * 3));
+        gl.bindBuffer(gl.ARRAY_BUFFER, fireBuffer);
+        gl.bufferSubData(gl.ARRAY_BUFFER, uploadedInit * 16, fireOrigin.subarray(uploadedInit * 4, initialized * 4));
+        uploadedInit = initialized;
+      }
       if (trailSafe && params.trail > 0.02) {
         for (const loc of enabledLocs) gl.disableVertexAttribArray(loc);
         gl.useProgram(fadeProg);
@@ -1123,9 +1480,15 @@
         if (visibleColors?.length !== activeCount * 3) {
           visibleColors = colors.subarray(0, activeCount * 3);
           visiblePoints = points.subarray(0, activeCount * 4);
+          visibleTraits = traits.subarray(0, activeCount * 2);
+          visibleNormals = normals.subarray(0, activeCount * 3);
         }
         gl.bindBuffer(gl.ARRAY_BUFFER, colorBuffer);
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, visibleColors);
+        gl.bindBuffer(gl.ARRAY_BUFFER, traitBuffer);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, visibleTraits);
+        gl.bindBuffer(gl.ARRAY_BUFFER, normalBuffer);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, visibleNormals);
         gl.bindBuffer(gl.ARRAY_BUFFER, pointBuffer);
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, visiblePoints);
       }
@@ -1155,6 +1518,9 @@
       gl.uniform4f(uniforms.uSculpt, animation[0], animation[1], animation[2], animation[3]);
       gl.uniform1f(uniforms.uWheelAngle, wheelAngle);
       gl.uniform1f(uniforms.uText, animation[4]);
+      gl.uniform1f(uniforms.uPrince, animation[5]);
+      gl.uniform1f(uniforms.uCastle, animation[6]);
+      gl.uniform1f(uniforms.uShaded, clamp(landscape + animation[1] + animation[2] + animation[5] + animation[6], 0, 1));
       gl.uniform1f(uniforms.uCinema, qualityTier === 'cinema' ? 1 : 0);
       gl.uniform1f(uniforms.uRainbow, params.rainbow);
       gl.uniform1f(uniforms.uVortex, currentVortex());
@@ -1260,7 +1626,7 @@
         const size = zoom * params.size * (3.6 + seed * 4) * Math.min(1.7, perspective) * (0.7 + 0.3 * params.glow);
         context.globalAlpha = clamp((0.69 + pulse * 0.11) * weight * fade[group] * (pureMode ? 1.12 : 1), 0, 1);
         const sx = tile % 32 * 16, sy = (tile >> 5) * 16;
-        if (sparkle[index] && params.glow) {
+        if (traits[index * 2] && params.glow) {
           const ray = params.glow * size * (1 + sin(clock * 9 + seed * 90));
           context.drawImage(sprite, sx, sy, 16, 16, horizontal - ray, vertical - zoom, 2 * ray, 2 * zoom);
           context.drawImage(sprite, sx, sy, 16, 16, horizontal - zoom, vertical - ray, 2 * zoom, 2 * ray);
@@ -1375,6 +1741,7 @@
   }
   function prepareDensity(count) {
     if (count <= generated) return;
+    if (count > initialized) initializeParticles(count);
     generate(shape, generated, count);
     if (morph < 1) {
       // Mirror existing starting points so new particles join an in-flight transition.
@@ -1429,7 +1796,7 @@
   function setBackground(value) {
     if (!isHex(value)) return;
     const bg = value.toLowerCase();
-    const glow = toHex(rgb(bg).map((c, i) => c + [15, 11, 16][i] / 255));
+    const glow = toHex(rgb(bg).map((c, i) => c + [5, 6, 11][i] / 255));
     const style = document.documentElement?.style;
     style?.setProperty('--bg', bg);
     style?.setProperty('--bg-deep', bg);
@@ -1602,6 +1969,8 @@
     updateModeButton('pureModeBtn', pureMode, pureMode ? '🖼️' : '✨', pureMode ? '照片星海' : '纯粒子');
     assign('tunePureMode', 'checked', pureMode);
     if (layer) layer.hidden = pureMode;
+    const layerBack = byId('photoLayerBack');
+    if (layerBack) layerBack.hidden = pureMode;
     if (!changed) return;
     resize();
     if (!pureMode) placePhotos(cameraZoom());
@@ -1613,6 +1982,7 @@
 
   function placePhotos(zoom) {
     if (pureMode || !cards.length) return;
+    const layerBack = byId('photoLayerBack');
     const totalCards = cards.length;
     const multiRing = totalCards > 12;
     const densityScale = multiRing ? clamp(1 - (totalCards - 12) * 0.012, 0.74, 1) : 1;
@@ -1634,20 +2004,30 @@
         phase = index * tau / totalCards + PI / 2;
         level = 0.39 * sin(phase * 2 + 0.5) + (index % 2 ? 0.23 : -0.23);
       }
-      const up = level * (1 + expansion * 0.14) + 0.025 * sin(clock + phase);
+      const up = level * (1 + expansion * 0.14) + 0.022 * sin(clock + phase);
       const { horizontal, vertical, perspective, back } = project(radius * cos(phase), up, radius * sin(phase), zoom);
       const depth = clamp(0.5 + back / (2 * radius), 0, 1);
-      const size = (0.62 + 0.5 * expansion) * densityScale * Math.sqrt(perspective * smooth.zoom);
-      const tilt = 6.5 * sin(phase * 3 + clock * 0.32);
-      card.style.transform = `translate3d(${horizontal / density}px, ${vertical / density}px, 0) translate(-50%, -50%) scale(${size}) rotateZ(${tilt}deg)`;
-      card.style.opacity = 0.27 + 0.73 * depth ** 1.6;
+      const size = (0.64 + 0.52 * expansion) * densityScale * Math.sqrt(perspective * smooth.zoom);
+      const nxOff = clamp((horizontal - width * 0.5) / Math.max(1, width * 0.45), -1, 1);
+      const nyOff = clamp((vertical - center) / Math.max(1, height * 0.45), -1, 1);
+      const rotY = (-nxOff * 26).toFixed(1);
+      const rotX = (nyOff * 9).toFixed(1);
+      const tilt = (3.2 * sin(phase * 3 + clock * 0.28)).toFixed(1);
+      card.style.transform = `translate3d(${horizontal / density}px, ${vertical / density}px, 0) translate(-50%, -50%) perspective(900px) rotateY(${rotY}deg) rotateX(${rotX}deg) rotateZ(${tilt}deg) scale(${size})`;
+      card.style.opacity = (0.18 + 0.82 * depth ** 2.0).toFixed(3);
       card.style.zIndex = Math.round(3000 + back * 1000);
+      card.classList.toggle('is-far', depth < 0.46);
+      if (layerBack && layer) {
+        const targetParent = back < -0.05 ? layerBack : layer;
+        if (card.parentElement !== targetParent) targetParent.appendChild(card);
+      }
       if (back > best) {
         best = back;
         front = index;
       }
     });
-    cards.forEach((card, index) => card.classList.toggle('is-front', exploded && index === front));
+    const highlightFront = effExpansion > 0.12 || exploded;
+    cards.forEach((card, index) => card.classList.toggle('is-front', highlightFront && index === front));
   }
 
   function releasePhoto() {
@@ -1688,13 +2068,10 @@
     setAlbum('custom');
   }
 
+  const uploadedUrls = [];
   function setAlbum(name) {
     if (!Array.isArray(albums[name])) return;
     releasePhoto();
-    if (photos === albums.local && photos !== albums[name]) {
-      photos.forEach(photo => URL.revokeObjectURL(photo.src));
-      delete albums.local;
-    }
     photos = albums[name];
     front = 0;
     cards = photos.map((photo, index) => {
@@ -1702,6 +2079,11 @@
       card.type = 'button';
       card.className = 'float-photo';
       const image = document.createElement('img');
+      image.onload = () => {
+        if (!image.naturalWidth || !image.naturalHeight) return;
+        const ratio = image.naturalWidth / image.naturalHeight;
+        card.dataset.orient = ratio > 1.15 ? 'landscape' : ratio < 0.88 ? 'portrait' : 'square';
+      };
       image.src = photo.src;
       image.alt = '';
       const title = document.createElement('span');
@@ -1710,19 +2092,36 @@
       card.onclick = () => openPhotoAt(index);
       return card;
     });
+    const layerBack = byId('photoLayerBack');
+    layerBack?.replaceChildren();
     layer?.replaceChildren(...cards);
     select('album', name, 'aria-selected');
-    byId('photoUploadInput')?.parentElement?.classList.toggle('is-active', name === 'local');
+    byId('photoUploadInput')?.parentElement?.classList.toggle('is-active', uploadedUrls.length > 0 && name === 'all');
     placePhotos(cameraZoom());
   }
 
   on('photoUploadInput', 'change', event => {
-    const files = Array.from(event.target.files).filter(file => file.type.startsWith('image/'));
+    const raw = Array.from(event.target.files || []);
     event.target.value = '';
-    if (!files.length) return;
-    albums.local?.forEach(photo => URL.revokeObjectURL(photo.src));
-    albums.local = files.map(file => ({ src: URL.createObjectURL(file), title: file.name, caption: '来自你的本地相册 · 仅本次浏览可见' }));
-    setAlbum('local');
+    // 兼容微信/安卓/iOS 相册空 MIME 文件，不误杀用户刚选的照片！
+    const files = raw.filter(file => !file.type || file.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|heic|heif|bmp|avif)$/i.test(file.name || ''));
+    if (!files.length) return showToast('未识别到图片文件，请换 JPG/PNG 照片试试 ✨');
+    if (!Array.isArray(albums.all)) albums.all = [];
+    const remaining = Math.max(0, 30 - albums.all.length);
+    if (remaining <= 0) return showToast('当前星海已达 30 张上限啦 ✨');
+    const batch = files.slice(0, remaining);
+    batch.forEach(file => {
+      const src = URL.createObjectURL(file);
+      uploadedUrls.push(src);
+      const cleanName = (file.name || '我的照片').replace(/\.[^.]+$/, '').slice(0, 24);
+      albums.all.push({ src, title: cleanName, caption: '来自你的本地相册 · 仅本次浏览可见' });
+    });
+    const allChip = document.querySelector('[data-album="all"]');
+    if (allChip) allChip.textContent = `✨ 全集(${albums.all.length})`;
+    if (pureMode) setPureMode(false);
+    setAlbum('all');
+    const extra = files.length > batch.length ? '（已达 30 张上限）' : '';
+    showToast(`✨ 已新增 ${batch.length} 张照片，当前星海共 ${albums.all.length} 张${extra}！`);
   });
   assign('pfPrev', 'onclick', () => openPhotoAt(focused - 1));
   assign('pfNext', 'onclick', () => openPhotoAt(focused + 1));
@@ -1887,10 +2286,11 @@
     if (shape === 'ferris') wheelAngle += elapsed * 0.19 * animation[3];
     if (!pointers.size) {
       if (orbit && !hand.active && !isPhotoFocused()) {
-        if (shape === 'text') {
-          // Ease the automatic orbit back to a readable view without cancelling manual rotation.
-          const delta = 0.12 * sin(clock * 0.42) - cruise;
-          cruise += Math.atan2(sin(delta), cos(delta)) * (1 - Math.exp(-elapsed * 3.2 * params.speed));
+        if (frontalShapes.has(shape)) {
+          // 专属正面优雅微摆运镜：山水/天使之翼/摩天轮/粒子字不再转成侧面一条线，手动仍可 360° 自由转！
+          const amp = shape === 'text' ? 0.14 : 0.34;
+          const delta = amp * sin(clock * 0.42) - cruise;
+          cruise += Math.atan2(sin(delta), cos(delta)) * (1 - Math.exp(-elapsed * 2.8 * params.speed));
         } else cruise += elapsed * 0.105 * params.speed;
       }
       yaw += speedY * elapsed;
@@ -1922,8 +2322,6 @@
     const zoom = cameraZoom();
     render(zoom, changed, wind);
     placePhotos(zoom);
-    // Prepare the next density in small batches without drawing or uploading hidden slots.
-    if (generated < MAX_COUNT) prepareDensity(Math.min(generated + 1000, MAX_COUNT));
     frameId = requestAnimationFrame(frame);
   }
   function visibility() {

@@ -1,6 +1,6 @@
 :root {
-  --bg-deep: #06070d;
-  --bg-glow: #15121d;
+  --bg-deep: #020309;
+  --bg-glow: #050814;
   --glass: rgba(16, 15, 22, 0.56);
   --glass-strong: rgba(20, 18, 27, 0.78);
   --border: rgba(255, 228, 194, 0.16);
@@ -48,7 +48,7 @@ html, body {
   width: 100%;
   height: 100%;
   display: block;
-  z-index: 1;
+  z-index: 2;
   touch-action: none;
   cursor: grab;
 }
@@ -57,7 +57,7 @@ html, body {
   cursor: grabbing;
 }
 
-/* 3D 悬浮鎏金照片星环层 */
+/* 3D 悬浮黑曜石艺术展照片星环层（前后双层，让照片真正绕到 3D 粒子雕塑背后！） */
 .photo-layer {
   position: fixed;
   inset: 0;
@@ -67,41 +67,52 @@ html, body {
   perspective: 1100px;
 }
 
+.photo-layer-back {
+  z-index: 1;
+}
+
 .float-photo {
   position: absolute;
   left: 0;
   top: 0;
-  width: 118px;
-  padding: 5px 5px 18px;
-  border-radius: 12px;
-  background: linear-gradient(155deg, rgba(255, 245, 228, 0.96), rgba(246, 225, 192, 0.92));
-  border: 1.5px solid rgba(255, 220, 158, 0.9);
+  width: 126px;
+  padding: 4px;
+  border-radius: 13px;
+  background: linear-gradient(155deg, rgba(16, 18, 30, 0.84), rgba(8, 10, 18, 0.90));
+  border: 0.75px solid rgba(255, 214, 152, 0.30);
   box-shadow:
-    0 12px 32px rgba(0, 0, 0, 0.52),
-    0 0 22px rgba(245, 178, 92, 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    0 14px 36px rgba(0, 0, 0, 0.72),
+    0 0 18px rgba(242, 168, 92, 0.14),
+    inset 0 1px 0 rgba(255, 236, 204, 0.18);
   pointer-events: auto;
   cursor: pointer;
   transform-origin: center center;
   will-change: transform, opacity;
-  transition: box-shadow 0.25s ease, border-color 0.25s ease;
+  transition: box-shadow 0.28s ease, border-color 0.28s ease, filter 0.28s ease;
+  overflow: hidden;
 }
 
-.float-photo::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 11px;
-  background: linear-gradient(125deg, rgba(255, 255, 255, 0.32) 0%, transparent 44%, rgba(255, 214, 146, 0.16) 100%);
-  pointer-events: none;
+.float-photo[data-orient="portrait"] {
+  width: 108px;
+}
+
+.float-photo[data-orient="square"] {
+  width: 118px;
+}
+
+.float-photo.is-far {
+  filter: brightness(0.72) saturate(0.88);
+  border-color: rgba(255, 214, 152, 0.16);
 }
 
 .float-photo:hover,
 .float-photo.is-front {
-  border-color: #fff0cc;
+  filter: none;
+  border-color: rgba(255, 224, 172, 0.82);
   box-shadow:
-    0 18px 42px rgba(0, 0, 0, 0.62),
-    0 0 34px rgba(255, 194, 108, 0.72);
+    0 20px 52px rgba(0, 0, 0, 0.85),
+    0 0 28px rgba(248, 186, 106, 0.42),
+    inset 0 1px 0 rgba(255, 244, 220, 0.34);
 }
 
 .float-photo img {
@@ -109,20 +120,44 @@ html, body {
   width: 100%;
   aspect-ratio: 4 / 3;
   object-fit: cover;
-  border-radius: 7px;
+  border-radius: 9px;
   pointer-events: none;
 }
 
+.float-photo[data-orient="portrait"] img {
+  aspect-ratio: 3 / 4;
+}
+
+.float-photo[data-orient="square"] img {
+  aspect-ratio: 1 / 1;
+}
+
 .float-photo span {
-  display: block;
-  margin-top: 5px;
-  font-size: 9.5px;
-  font-weight: 700;
-  color: #3a2718;
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 4px;
+  padding: 16px 7px 6px;
+  border-radius: 0 0 9px 9px;
+  background: linear-gradient(180deg, rgba(6, 7, 14, 0) 0%, rgba(6, 7, 14, 0.86) 82%);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #fff3dd;
   text-align: center;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.25s ease, transform 0.25s ease;
+  pointer-events: none;
+}
+
+.float-photo.is-front span,
+.float-photo:hover span {
+  opacity: 1;
+  transform: translateY(0);
 }
 
 /* 隔空捏合 / 点击抓取的鎏金特写浮层 */
