@@ -394,15 +394,22 @@
       gl.attachShader(program, shader);
       gl.deleteShader(shader);
     }
+    gl.bindAttribLocation(program, 0, 'position');
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
     gl.useProgram(program);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ONE, gl.ONE);
+    const enabledLocs = [];
     function attribute(name, size, stride, offset) {
       const location = gl.getAttribLocation(program, name);
-      gl.enableVertexAttribArray(location);
-      gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, offset);
+      if (location >= 0) {
+        gl.enableVertexAttribArray(location);
+        gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, offset);
+        if (location !== 0) enabledLocs.push(location);
+      }
     }
     function buffer(data, usage) {
       const handle = gl.createBuffer();
@@ -442,6 +449,7 @@
       gl.attachShader(fadeProg, s);
       gl.deleteShader(s);
     }
+    gl.bindAttribLocation(fadeProg, 0, 'p');
     gl.linkProgram(fadeProg);
     const fadePosLoc = gl.getAttribLocation(fadeProg, 'p');
     const fadeUni = gl.getUniformLocation(fadeProg, 'uFade');
@@ -450,12 +458,12 @@
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
 
     const posLoc = gl.getAttribLocation(program, 'position');
-    const mixLoc = gl.getAttribLocation(program, 'aMix');
-    let applied, visiblePoints, visibleColors;
+    let applied, visiblePoints, visibleColors, trailSafe = true, checked = false;
     const effects = points.subarray(steady * 4);
     return (magnify, changed, wind) => {
       gl.viewport(0, 0, width, height);
-      if (params.trail > 0.02) {
+      if (trailSafe && params.trail > 0.02) {
+        for (const loc of enabledLocs) gl.disableVertexAttribArray(loc);
         gl.useProgram(fadeProg);
         gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
         gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
@@ -467,8 +475,9 @@
         gl.useProgram(program);
         gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ONE, gl.ONE);
         gl.bindBuffer(gl.ARRAY_BUFFER, pointBuffer);
+        gl.enableVertexAttribArray(posLoc);
         gl.vertexAttribPointer(posLoc, 3, gl.FLOAT, false, 16, 0);
-        gl.vertexAttribPointer(mixLoc, 1, gl.FLOAT, false, 16, 12);
+        for (const loc of enabledLocs) gl.enableVertexAttribArray(loc);
       } else {
         gl.clear(gl.COLOR_BUFFER_BIT);
       }
@@ -505,6 +514,10 @@
       gl.uniform1f(uniforms.uBeat, beatSmooth);
       gl.drawArrays(gl.POINTS, 0, activeCount);
       gl.drawArrays(gl.POINTS, MAX_COUNT, burst < 2.4 ? total - MAX_COUNT : stars);
+      if (!checked) {
+        checked = true;
+        if (gl.getError() !== gl.NO_ERROR) trailSafe = false;
+      }
     };
   }
 
