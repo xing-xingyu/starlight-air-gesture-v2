@@ -11,7 +11,7 @@
     core: 1.0,         // 💎 电影级实体星核 + 3D 流光丝带强度 0 ~ 1.6
     meteors: 0.65,     // 浪漫流星雨频率 0 ~ 1.5
     wonders: 1.0,      // 展开宇宙奇观（圆润星空许愿瓶/迷你立体小星球/琉璃光球）0 ~ 1.8
-    orbits: 1.0,       // 💫 3D 立体旋转发光星轨浓度 0 ~ 1.8
+    orbits: 0.0,       // 💫 3D 线框星轨（默认关闭，保持中央粒子雕塑极致纯净）0 ~ 1.8
     trail: 0.35,       // 粒子拖尾光带强度 0 ~ 1.0
     sparkle: 1.0,      // 钻石星芒强度 0 ~ 2.0
     bokeh: 1.0,        // 镜头景深散景 0 ~ 2.0
@@ -320,10 +320,9 @@
     if (fx.wonders <= 0.01) return;
     const snap = window.StarlightEngine?.getCameraSnapshot?.();
     if (!snap || !snap.rotation) return;
-    // 纯粒子殿堂模式下即使未展开也轻柔浮现一圈外围奇观；张掌展开时全部 20 个圆润星球与星空许愿瓶满天盛放！
-    const baseReveal = snap.pureMode ? 0.38 : 0;
-    const expandReveal = Math.min(1, Math.max(0, (snap.expansion - 0.04) / 0.52));
-    const reveal = Math.max(baseReveal, expandReveal);
+    // 仅在张掌展开/繁华炸开时涌现全部 20 个圆润星球与星空许愿瓶，聚拢态保持中央 3D 粒子雕塑 100% 纯净无遮挡！
+    const expandReveal = Math.min(1, Math.max(0, (snap.expansion - 0.06) / 0.50));
+    const reveal = expandReveal;
     if (reveal < 0.02) return;
     const ease = reveal * reveal * (3 - 2 * reveal);
     const rot = snap.rotation;
@@ -331,12 +330,10 @@
     const unitPx = snap.unit * scaleRatio;
     const cx = W * 0.5;
     const cy = snap.center * scaleRatio;
-    const spreadMult = (snap.pureMode && snap.expansion < 0.15) ? 1.18 : (0.55 + 0.92 * snap.expansion);
+    const spreadMult = 0.62 + 0.92 * snap.expansion;
     const projected = [];
 
     for (let i = 0; i < wonders.length; i++) {
-      // 纯粒子未展开时只展示前 10 个错落点缀，张掌展开瞬间 20 个全部涌出！
-      if (snap.pureMode && snap.expansion < 0.08 && i % 2 === 1) continue;
       const w = wonders[i];
       const bob = Math.sin(time * w.bobSpeed + w.phase) * 0.09;
       const sway = Math.cos(time * w.bobSpeed * 0.7 + w.phase) * 0.06;
@@ -630,38 +627,6 @@
       c.beginPath();
       c.arc(centerP[0], centerP[1], haloR, 0, Math.PI * 2);
       c.fill();
-    }
-
-    // B. 3D 环绕双螺旋流光丝带（丝绸渐层 + 奔跑星珠）
-    c.globalCompositeOperation = 'lighter';
-    const ribbonCount = isCinema ? 2 : 1;
-    const ribbonSteps = isCinema ? 72 : 48;
-    const ribbonColors = ['255, 212, 138', '132, 226, 255'];
-    for (let ri = 0; ri < ribbonCount; ri++) {
-      const dir = ri === 0 ? 1 : -1;
-      const pts = [];
-      for (let k = 0; k <= ribbonSteps; k++) {
-        const u = k / ribbonSteps;
-        const a = u * Math.PI * 3.4 + time * 0.55 * dir + ri * Math.PI;
-        const rad = (0.76 + 0.34 * Math.sin(u * Math.PI)) * (snap.shape === 'text' ? 1.18 : 1.0);
-        const x = rad * Math.cos(a);
-        const y = (u - 0.5) * 1.48 + Math.sin(u * Math.PI * 2 + time * 0.8) * 0.08;
-        const z = rad * Math.sin(a);
-        pts.push(proj(x, y, z));
-      }
-      const alpha = Math.min(0.46, (0.20 + pulse * 0.10) * boost);
-      c.strokeStyle = `rgba(${ribbonColors[ri]}, ${alpha.toFixed(3)})`;
-      c.lineWidth = (isCinema ? 2.4 : 1.7) * dpr;
-      c.lineCap = 'round';
-      c.beginPath();
-      pts.forEach((p, idx) => idx ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]));
-      c.stroke();
-
-      // 丝带头尾闪耀星珠
-      const head = pts[Math.floor(((time * 0.38 + ri * 0.5) % 1) * ribbonSteps)];
-      if (head) {
-        drawFourStar(c, head[0], head[1], (7.5 + pulse * 3.5) * dpr * Math.min(1.4, head[3]), '#fff6dc', Math.min(0.95, alpha * 2.4));
-      }
     }
     c.restore();
   }
@@ -1012,7 +977,7 @@
 
   function resetEffects() {
     fx.nebula = 0.72; fx.aurora = 0.95; fx.starrain = 0.85; fx.core = 1.0;
-    fx.meteors = 0.65; fx.wonders = 1.0; fx.orbits = 1.0; fx.trail = 0.35;
+    fx.meteors = 0.65; fx.wonders = 1.0; fx.orbits = 0.0; fx.trail = 0.35;
     fx.sparkle = 1.0; fx.bokeh = 1.0; fx.musicReact = 0.85;
     fx.showInterval = 10;
     const pairs = [
@@ -1022,7 +987,7 @@
       ['tuneCore', 'valCore', 1.0, v => Math.round(v * 100) + '%'],
       ['tuneMeteors', 'valMeteors', 0.65, v => Math.round(v * 100) + '%'],
       ['tuneWonders', 'valWonders', 1.0, v => Math.round(v * 100) + '%'],
-      ['tuneOrbits', 'valOrbits', 1.0, v => Math.round(v * 100) + '%'],
+      ['tuneOrbits', 'valOrbits', 0.0, v => Math.round(v * 100) + '%'],
       ['tuneTrail', 'valTrail', 0.35, v => Math.round(v * 100) + '%'],
       ['tuneSparkle', 'valSparkle', 1.0, v => Math.round(v * 100) + '%'],
       ['tuneBokeh', 'valBokeh', 1.0, v => Math.round(v * 100) + '%'],
