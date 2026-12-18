@@ -3,6 +3,10 @@
   const byId = id => document.getElementById(id);
   const bgCanvas = byId('nebulaCanvas');
   const ctx = bgCanvas ? bgCanvas.getContext('2d') : null;
+  const midCanvas = byId('midSparkCanvas');
+  const midCtx = midCanvas ? midCanvas.getContext('2d') : null;
+  const frontCanvas = byId('frontSparkCanvas');
+  const frontCtx = frontCanvas ? frontCanvas.getContext('2d') : null;
 
   const fx = {
     nebula: 0.16,      // 深空边缘星云薄雾浓度（克制留黑，凸显宝石对比度）0 ~ 1.5
@@ -697,6 +701,130 @@
     dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     W = bgCanvas.width = Math.max(1, Math.round(window.innerWidth * dpr));
     H = bgCanvas.height = Math.max(1, Math.round(window.innerHeight * dpr));
+    if (midCanvas) { midCanvas.width = W; midCanvas.height = H; }
+    if (frontCanvas) { frontCanvas.width = W; frontCanvas.height = H; }
+  }
+
+  // ✨ 6.5 照片夹层 & 近景飘过 3D 星光点点（严格同步 3D 相机矩阵，随旋转真实穿梭在每层照片之间！）
+  const midMotes = Array.from({ length: 120 }, (_, i) => {
+    const phi = i * goldenA * 1.618 + 0.3;
+    const u = (i + 0.5) / 120;
+    const lat = 1 - 2 * u;
+    const rad = Math.sqrt(Math.max(0.05, 1 - lat * lat));
+    const dist = 0.92 + (i % 7) * 0.22;
+    return {
+      bx: dist * rad * Math.cos(phi),
+      by: dist * lat * 0.88,
+      bz: dist * rad * Math.sin(phi),
+      size: 1.15 + (i % 5) * 0.42,
+      diamond: i % 6 === 0,
+      speed: 2.1 + (i % 7) * 0.55,
+      ph: i * 1.43,
+      color: i % 3 === 0 ? '#ffe9be' : i % 3 === 1 ? '#cceeff' : '#fff8ec'
+    };
+  });
+
+  const frontMotes = Array.from({ length: 30 }, (_, i) => ({
+    x: Math.abs(Math.sin(i * 31.7 + 0.9)),
+    y: Math.abs(Math.sin(i * 67.3 + 2.1)),
+    vx: (i % 2 ? 1 : -1) * (0.008 + (i % 5) * 0.003),
+    vy: -(0.009 + (i % 4) * 0.004),
+    size: 1.1 + (i % 4) * 0.48,
+    diamond: i % 4 === 0,
+    speed: 1.8 + (i % 5) * 0.48,
+    ph: i * 2.17,
+    color: i % 3 === 0 ? '#ffe4b0' : i % 3 === 1 ? '#bfeaff' : '#ffffff'
+  }));
+
+  function drawInterleavedSparks(dt, time, pulse, snap) {
+    if (midCtx) midCtx.clearRect(0, 0, W, H);
+    if (frontCtx) frontCtx.clearRect(0, 0, W, H);
+    if (!snap || !snap.rotation || snap.pureMode) return;
+
+    // 仅在照片模式且展开度 > 0.06 时温柔苏醒，聚拢看雕塑时保持 100% 纯净无遮挡
+    const reveal = Math.min(1, Math.max(0, (snap.expansion - 0.04) / 0.42));
+    if (reveal < 0.02) return;
+    const ease = reveal * reveal * (3 - 2 * reveal);
+    const rot = snap.rotation;
+    const scaleRatio = W / Math.max(1, snap.width);
+    const unitPx = snap.unit * scaleRatio;
+    const cx = W * 0.5;
+    const cy = snap.center * scaleRatio;
+    const spreadMult = 0.72 + 0.95 * snap.expansion;
+
+    // 1. 中排与前排照片之间的 3D 夹层闪烁星尘与精致四角钻石星芒
+    if (midCtx) {
+      midCtx.save();
+      midCtx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < midMotes.length; i++) {
+        const m = midMotes[i];
+        const driftX = Math.sin(time * 0.45 + m.ph) * 0.06;
+        const driftY = Math.cos(time * 0.38 + m.ph * 1.2) * 0.05;
+        const lx = (m.bx + driftX) * spreadMult;
+        const ly = (m.by + driftY) * spreadMult;
+        const lz = m.bz * spreadMult;
+        const back = rot[2] * lx + rot[5] * ly + rot[8] * lz;
+        if (back < -0.35) continue;
+        const persp = 3.8 / Math.max(0.45, 3.8 - back);
+        const f = unitPx * persp * snap.zoom;
+        const sx = cx + f * (rot[0] * lx + rot[6] * lz);
+        const sy = cy - f * (rot[1] * lx + rot[4] * ly + rot[7] * lz);
+        if (sx < -24 || sx > W + 24 || sy < -24 || sy > H + 24) continue;
+
+        const tw = 0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(time * m.speed + m.ph), 2);
+        const alpha = Math.min(0.92, ease * tw * (0.48 + 0.44 * Math.min(1, (back + 0.35) / 1.4)));
+        if (alpha < 0.05) continue;
+        const rad = m.size * dpr * Math.min(1.45, persp) * (1 + pulse * 0.16);
+
+        if (m.diamond) {
+          drawFourStar(midCtx, sx, sy, rad * 3.2, m.color, alpha);
+        } else {
+          midCtx.globalAlpha = alpha * 0.36;
+          midCtx.fillStyle = m.color;
+          midCtx.beginPath();
+          midCtx.arc(sx, sy, rad * 2.2, 0, Math.PI * 2);
+          midCtx.fill();
+          midCtx.globalAlpha = alpha;
+          midCtx.fillStyle = '#fffdf8';
+          midCtx.beginPath();
+          midCtx.arc(sx, sy, rad * 0.85, 0, Math.PI * 2);
+          midCtx.fill();
+        }
+      }
+      midCtx.restore();
+    }
+
+    // 2. 最前排主照片之前极轻飘过的近景微星尘（克制通透绝不挡脸，拉满 3D 空气感！）
+    if (frontCtx) {
+      frontCtx.save();
+      frontCtx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < frontMotes.length; i++) {
+        const p = frontMotes[i];
+        p.x = (p.x + p.vx * dt + 1) % 1;
+        p.y = (p.y + p.vy * dt + 1) % 1;
+        const sx = p.x * W;
+        const sy = p.y * H;
+        const tw = Math.pow(0.5 + 0.5 * Math.sin(time * p.speed + p.ph), 3);
+        const alpha = ease * (0.14 + 0.44 * tw);
+        if (alpha < 0.04) continue;
+        const rad = p.size * dpr * (0.9 + 0.25 * tw);
+        if (p.diamond) {
+          drawFourStar(frontCtx, sx, sy, rad * 2.8, p.color, alpha * 0.82);
+        } else {
+          frontCtx.globalAlpha = alpha * 0.35;
+          frontCtx.fillStyle = p.color;
+          frontCtx.beginPath();
+          frontCtx.arc(sx, sy, rad * 2.1, 0, Math.PI * 2);
+          frontCtx.fill();
+          frontCtx.globalAlpha = alpha * 0.9;
+          frontCtx.fillStyle = '#fffdf8';
+          frontCtx.beginPath();
+          frontCtx.arc(sx, sy, rad * 0.78, 0, Math.PI * 2);
+          frontCtx.fill();
+        }
+      }
+      frontCtx.restore();
+    }
   }
 
   function spawnMeteor() {
@@ -803,6 +931,7 @@
       drawWonders(ctx, t, pulse);
       drawDualHandBridge(ctx, t, pulse, snap);
       drawFlashLayer(ctx, t, pulse);
+      drawInterleavedSparks(dt, t, pulse, snap);
     }
     requestAnimationFrame(renderLoop);
   }
@@ -878,8 +1007,71 @@
       // 2. 动态星云与流星层
       if (bgCanvas) c.drawImage(bgCanvas, 0, 0, cw, ch);
 
-      // 3. WebGL 3D 钻闪粒子画布
+      // 辅助：把指定 DOM 照片层的黑曜石卡片按真实屏幕坐标、尺寸与透明度精准画进高清海报！
+      const snap = window.StarlightEngine?.getCameraSnapshot?.();
+      const scaleX = cw / Math.max(1, window.innerWidth);
+      const scaleY = ch / Math.max(1, window.innerHeight);
+      const drawPhotoLayerToPoster = layerId => {
+        if (snap?.pureMode) return;
+        const container = byId(layerId);
+        if (!container || container.hidden) return;
+        const list = Array.from(container.children).sort((a, b) => (Number(a.style.zIndex) || 0) - (Number(b.style.zIndex) || 0));
+        for (const card of list) {
+          const img = card.querySelector('img');
+          if (!img || !img.complete || !img.naturalWidth) continue;
+          const rect = card.getBoundingClientRect();
+          if (rect.width < 4 || rect.height < 4) continue;
+          const op = parseFloat(getComputedStyle(card).opacity) || 1;
+          if (op < 0.05) continue;
+          const rx = rect.left * scaleX, ry = rect.top * scaleY;
+          const rw = rect.width * scaleX, rh = rect.height * scaleY;
+          const pad = 4 * scaleX, radius = 12 * scaleX;
+          try {
+            c.save();
+            c.globalAlpha = op;
+            c.beginPath();
+            c.roundRect(rx, ry, rw, rh, radius);
+            c.fillStyle = 'rgba(10, 12, 22, 0.88)';
+            c.fill();
+            c.strokeStyle = card.classList.contains('is-front') ? 'rgba(255, 224, 172, 0.82)' : 'rgba(255, 214, 152, 0.30)';
+            c.lineWidth = Math.max(1, 1 * scaleX);
+            c.stroke();
+            c.beginPath();
+            c.roundRect(rx + pad, ry + pad, Math.max(1, rw - pad * 2), Math.max(1, rh - pad * 2), Math.max(2, radius - 3 * scaleX));
+            c.clip();
+            // 居中 cover 裁剪绘制原图
+            const iw = img.naturalWidth, ih = img.naturalHeight;
+            const boxW = rw - pad * 2, boxH = rh - pad * 2;
+            const ratio = Math.max(boxW / iw, boxH / ih);
+            const dw = iw * ratio, dh = ih * ratio;
+            c.drawImage(img, rx + pad + (boxW - dw) * 0.5, ry + pad + (boxH - dh) * 0.5, dw, dh);
+            if (card.classList.contains('is-front')) {
+              const cap = card.querySelector('span')?.textContent?.trim();
+              if (cap) {
+                const capH = 26 * scaleY;
+                const cg = c.createLinearGradient(0, ry + rh - pad - capH, 0, ry + rh - pad);
+                cg.addColorStop(0, 'rgba(6,7,14,0)');
+                cg.addColorStop(1, 'rgba(6,7,14,0.88)');
+                c.fillStyle = cg;
+                c.fillRect(rx + pad, ry + rh - pad - capH, boxW, capH);
+                c.fillStyle = '#fff3dd';
+                c.textAlign = 'center';
+                c.font = `600 ${Math.max(10, Math.round(11 * scaleX))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+                c.fillText(cap.slice(0, 18), rx + rw * 0.5, ry + rh - pad - 7 * scaleY);
+              }
+            }
+            c.restore();
+          } catch { /* 跨域图片安全跳过 */ }
+        }
+      };
+
+      // 3. 按真实 6 层 3D 夹心顺序合成：后排照片 -> WebGL 主星海 -> 中排照片 -> 夹层星光 -> 前排主照片 -> 近景柔光星点！
+      drawPhotoLayerToPoster('photoLayerBack');
       c.drawImage(glCanvas, 0, 0, cw, ch);
+      drawPhotoLayerToPoster('photoLayerMid');
+      if (midCanvas) c.drawImage(midCanvas, 0, 0, cw, ch);
+      drawPhotoLayerToPoster('photoLayer');
+      if (frontCanvas) c.drawImage(frontCanvas, 0, 0, cw, ch);
 
       // 4. 若页面有定制浪漫标题寄语，优雅印在上方
       const bTitle = byId('bannerTitle')?.textContent?.trim();

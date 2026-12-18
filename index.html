@@ -10,7 +10,7 @@
   <meta property="og:type" content="website" />
   <meta property="og:title" content="送你一片专属的星海 · 3D 隔空手势照片宇宙" />
   <meta property="og:description" content="点亮属于你的钻闪星海、浪漫音乐与深空黑曜石回忆胶片。© 宇诺" />
-  <link rel="stylesheet" href="style.css?v=20261218i" />
+  <link rel="stylesheet" href="style.css?v=20261218j" />
 </head>
 <body>
   <!-- 动态星云极光薄雾 + 夜空浪漫流星雨底层画布 -->
@@ -22,8 +22,17 @@
   <!-- WebGL 最高 45,000 颗逐粒子真彩星尘 + 冲击波 + 礼花拖尾层 -->
   <canvas id="starCanvas" aria-label="星海隔空手势 3D 粒子画布"></canvas>
 
-  <!-- 3D 悬浮黑曜石照片星环·前景层（初始为空，由使用者 DIY 添加或从分享短链云端加载） -->
+  <!-- 3D 悬浮黑曜石照片星环·中景层（位于主粒子之上、夹层星光之下） -->
+  <div class="photo-layer photo-layer-mid" id="photoLayerMid" aria-hidden="true"></div>
+
+  <!-- ✨ 照片夹层穿插闪烁星尘与四角钻石星芒层（在中排与前排照片之间流动！） -->
+  <canvas id="midSparkCanvas" class="spark-layer spark-layer-mid" aria-hidden="true"></canvas>
+
+  <!-- 3D 悬浮黑曜石照片星环·前景主层（初始为空，由使用者 DIY 添加或从分享短链云端加载） -->
   <div class="photo-layer" id="photoLayer" aria-label="悬浮 3D 照片星海"></div>
+
+  <!-- ✨ 极轻近景飘过柔光星点层（不挡画面、营造真正泡在星河里的 3D 镜头纵深！） -->
+  <canvas id="frontSparkCanvas" class="spark-layer spark-layer-front" aria-hidden="true"></canvas>
 
   <!-- 专属浪漫定制寄语浮标（顶部居中优雅漂浮） -->
   <div class="custom-banner" id="customBanner" hidden>
@@ -569,11 +578,11 @@
     © 宇诺 · GitHub: xing-xingyu/starlight-air-gesture-v2
   </a>
 
-  <script src="audio.js?v=20261218i"></script>
-  <script src="engine.js?v=20261218i"></script>
-  <script src="effects.js?v=20261218i"></script>
-  <script src="poetry.js?v=20261218i"></script>
-  <script src="diy.js?v=20261218i"></script>
-  <script src="gesture.js?v=20261218i"></script>
+  <script src="audio.js?v=20261218j"></script>
+  <script src="engine.js?v=20261218j"></script>
+  <script src="effects.js?v=20261218j"></script>
+  <script src="poetry.js?v=20261218j"></script>
+  <script src="diy.js?v=20261218j"></script>
+  <script src="gesture.js?v=20261218j"></script>
 </body>
 </html>

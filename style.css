@@ -71,6 +71,27 @@ html, body {
   z-index: 1;
 }
 
+.photo-layer-mid {
+  z-index: 5;
+}
+
+.spark-layer {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.spark-layer-mid {
+  z-index: 6;
+}
+
+.spark-layer-front {
+  z-index: 9;
+}
+
 .float-photo {
   position: absolute;
   left: 0;

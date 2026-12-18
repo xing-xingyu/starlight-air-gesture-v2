@@ -27,7 +27,7 @@
   const seeds = new Float32Array(total);
   const traits = new Float32Array(total * 2);
   const normals = new Float32Array(total * 3);
-  const jewelShapes = new Set(['landscape', 'castle', 'prince', 'dragon']);
+  const jewelShapes = new Set(['landscape', 'castle', 'prince', 'dragon', 'wings', 'whale', 'ferris']);
   const frontalShapes = new Set(['landscape', 'wings', 'ferris', 'text']);
   const space = new Float32Array(total * 3);
   const rotation = new Float32Array(9);
@@ -274,46 +274,93 @@
       const neon = [wingRose, cyan, gilt, [1.08, 0.65, 1.65], [0.36, 1.52, 1.07]];
       const side = random() < 0.5 ? -1 : 1;
       const slot = Math.floor(random() * 16), spoke = slot * tau / 16;
-      if (part < 18) {
-        // Two main rims, inner rails and transverse trusses.
-        const brace = part >= 15, a = brace ? spoke : angle;
-        const r = (part < 12 || brace ? 0.78 : 0.715) + 0.005 * v;
-        put(r * cos(a), 0.06 + r * sin(a), 0.08 * (brace ? v : side),
-          part < 12 ? gilt : ice, 0.53, snow, 0.35 * u);
-      } else if (part < 32) {
-        const r = 0.095 + u * 0.685;
-        put(r * cos(spoke) + 0.003 * nx, 0.06 + r * sin(spoke) + 0.003 * v,
-          side * (0.04 + u * 0.04), ice, 0.49, neon[slot % 5], u);
-      } else if (part < 38) {
-        const r = part < 35 ? 0.098 : 0.079 * sqrt(u);
-        put(r * cos(angle), 0.06 + r * sin(angle), side * (0.12 - 0.055 * u),
-          honey, 0.54, snow, 1 - r * 7);
-      } else if (part < 44) {
-        const bulb = Math.floor(random() * 128), a = bulb * tau / 128;
-        put(0.825 * cos(a) + 0.007 * nx, 0.06 + 0.825 * sin(a) + 0.007 * v,
-          0.083 * side, neon[bulb % 5], 0.87);
-      } else if (part < 76) {
-        // Two region IDs per gondola. Rotate only its suspension point in the shader.
-        const cabin = Math.floor((part - 44) / 2), a = cabin * tau / 16;
-        const x = 0.78 * cos(a), y = 0.06 + 0.78 * sin(a);
-        const tint = neon[cabin % 5], roof = part % 2 === 0;
-        if (roof && u < 0.21) {
-          put(x + 0.033 * v * u / 0.21, y - 0.045 * u / 0.21, 0.105, gilt, 0.38);
-        } else if (roof && u < 0.51) {
-          put(x + side * 0.062, y - 0.047 - 0.048 * (u - 0.21) / 0.30, 0.105 + 0.044 * v, tint, 0.52);
+      if (part < 19) {
+        // 双主轮圈 + 内环钢梁 + X 型交叉桁架（机械精密感！）
+        if (part < 13) {
+          const inner = part >= 9;
+          const r = (inner ? 0.695 : 0.785) + 0.005 * v;
+          put(r * cos(angle), 0.06 + r * sin(angle), 0.085 * side,
+            inner ? ice : gilt, inner ? 0.58 : 0.72, snow, 0.25 * u);
+          putNormal(cos(angle) * 0.5, sin(angle) * 0.5, side * 0.7);
         } else {
-          const r = roof ? 0.072 * sqrt(u) : 0.064 * (1 - 0.24 * u * u);
-          put(x + r * cos(angle), y - (roof ? 0.022 + 0.026 * u : 0.095 + 0.049 * u),
-            0.105 + 0.75 * r * sin(angle), tint, 0.57, snow, roof ? 0.2 : 0.04);
+          // 轮圈间 32 组 X 型斜拉桁架
+          const seg = Math.floor(random() * 32), a0 = seg * tau / 32, a1 = (seg + 1) * tau / 32;
+          const cross = i % 2 ? 1 : -1;
+          const r = 0.695 + 0.090 * (cross > 0 ? u : 1 - u);
+          const a = a0 + (a1 - a0) * u;
+          const z = (part >= 16 ? (u * 2 - 1) : side) * 0.085;
+          put(r * cos(a), 0.06 + r * sin(a), z, ice, 0.54, gilt, 0.35);
+          putNormal(cos(a) * 0.4, sin(a) * 0.4, 0.85);
+        }
+      } else if (part < 32) {
+        // 24 根交叉预应力钢索辐条（前倾 + 后倾交叉拉紧！）
+        const sp24 = Math.floor(random() * 24), baseA = sp24 * tau / 24;
+        const twist = (sp24 % 2 ? 1 : -1) * 0.11;
+        const a = baseA + twist * (1 - u);
+        const r = 0.115 + u * 0.67;
+        put(r * cos(a) + 0.002 * nx, 0.06 + r * sin(a) + 0.002 * v,
+          side * (0.042 + u * 0.043), ice, 0.48, neon[sp24 % 5], u * 0.75);
+        putNormal(0, 0, side);
+      } else if (part < 38) {
+        // 精雕中央轮毂轴承环 + 放射星核
+        const r = part < 35 ? 0.115 + 0.006 * v : 0.088 * sqrt(u);
+        put(r * cos(angle), 0.06 + r * sin(angle), side * (0.125 - 0.055 * u),
+          gilt, part < 35 ? 0.82 : 0.62, snow, 1 - r * 6);
+        putNormal(0, 0, side);
+        if (part === 34 && i % 8 === 0) hero();
+      } else if (part < 44) {
+        // 沿轮圈分段追逐闪烁的 128 颗霓虹彩灯（GPU 实时流光追逐！）
+        const bulb = Math.floor(random() * 128), a = bulb * tau / 128;
+        put(0.826 * cos(a) + 0.006 * nx, 0.06 + 0.826 * sin(a) + 0.006 * v,
+          0.088 * side, neon[bulb % 5], 0.96);
+        putNormal(cos(a), sin(a), side * 0.6);
+        setPhase(bulb / 128);
+        if (bulb % 4 === 0 && i % 3 === 0) hero();
+      } else if (part < 76) {
+        // 16 座透空窗格玻璃吊舱 + 顶部鎏金吊舱铰链（转动时永远垂直重力！）
+        const cabin = Math.floor((part - 44) / 2), a = cabin * tau / 16;
+        const x = 0.785 * cos(a), y = 0.06 + 0.785 * sin(a);
+        const tint = neon[cabin % 5], upper = part % 2 === 0;
+        if (upper && u < 0.22) {
+          // 顶部悬吊铰链与横轴
+          put(x + 0.022 * v, y - 0.048 * (u / 0.22), 0.115 + 0.025 * nx, gilt, 0.74);
+          putNormal(0, 0.3, 0.95);
+        } else if (upper && u < 0.58) {
+          // 透空玻璃窗格立柱（4 根清晰窗棂 + 暖光内室）
+          const post = i % 4, pa = post * PI * 0.5 + PI * 0.25;
+          const tWin = (u - 0.22) / 0.36;
+          put(x + 0.056 * cos(pa), y - 0.050 - 0.058 * tWin, 0.115 + 0.042 * sin(pa),
+            post % 2 ? snow : tint, 0.78);
+          putNormal(cos(pa), 0, sin(pa));
+        } else {
+          // 吊舱弧形顶盖与底部舱座
+          const r = upper ? 0.068 * sqrt(u) : 0.062 * (1 - 0.22 * u * u);
+          const cy = y - (upper ? 0.036 + 0.016 * u : 0.106 + 0.042 * u);
+          put(x + r * cos(angle), cy, 0.115 + 0.75 * r * sin(angle), tint, 0.68, snow, upper ? 0.28 : 0.12);
+          putNormal(cos(angle), upper ? 0.55 : -0.45, sin(angle));
         }
       } else if (part < 90) {
-        const beam = part >= 88, leg = beam ? 0.81 : u;
-        put((beam ? v : side) * 0.49 * leg + 0.012 * nx, 0.06 - 0.98 * leg + 0.01 * v,
-          (random() < 0.5 ? -1 : 1) * (0.145 + 0.10 * leg) + 0.01 * nz, ice, 0.46, gilt, leg);
+        // 双层 A 字钢结构塔架 + 横向加固梁
+        const beam = part >= 87, leg = beam ? (part === 87 ? 0.48 : 0.82) : u;
+        const lx = (beam ? v : side) * 0.50 * leg + 0.010 * nx;
+        const ly = 0.06 - 0.98 * leg + 0.008 * v;
+        const lz = (random() < 0.5 ? -1 : 1) * (0.145 + 0.105 * leg) + 0.008 * nz;
+        put(lx, ly, lz, ice, beam ? 0.62 : 0.54, gilt, leg);
+        putNormal(side * 0.3, 0.2, 0.9);
       } else {
-        const r = 0.70 + noise() * (part < 96 ? 0.014 : 0.17);
-        put(r * cos(angle), -0.92 + 0.009 * v, 0.62 * r * sin(angle),
-          neon[slot % 5], part < 96 ? 0.46 : 0.23, gilt, 0.32);
+        // 底部滨水灯带环 + 破碎星光水面微光倒影
+        const reflect = part >= 95;
+        if (reflect) {
+          const rx = 0.78 * v, rz = 0.15 + 0.45 * u;
+          const wv = sin(42 * rz + 6 * rx);
+          put(rx, -0.94 - 0.04 * rz + 0.008 * wv, rz, neon[Math.floor(Math.abs(rx) * 6) % 5],
+            0.34 + 0.22 * Math.max(0, wv), gilt, 0.28);
+          putNormal(0, 1, 0.2);
+        } else {
+          const r = 0.72 + noise() * 0.014;
+          put(r * cos(angle), -0.92 + 0.007 * v, 0.60 * r * sin(angle), gilt, 0.68, snow, 0.35);
+          putNormal(0, 1, 0.2);
+        }
       }
     }
     function makeButterfly(part) {
@@ -608,35 +655,61 @@
     const skyBlue = [0.52, 1.08, 1.65], twilight = [1.05, 0.65, 1.58];
     function makeWings(part) {
       if (part >= 94) {
-        put(1.25 * v, -0.72 + 1.5 * u, 0.38 * nz, ivory, 0.22 + 0.32 * random(), skyBlue, u);
+        // 缓降的圣洁飘落独立小羽毛（不再是无序噪点！）
+        const k = i % 10, fx = (k % 2 ? 1 : -1) * (0.24 + (k % 5) * 0.20);
+        const fy = -0.62 + ((k * 0.19 + u * 0.08) % 1.35);
+        const fz = 0.22 * sin(k * 1.7);
+        const featherW = 0.016 * sin(PI * u);
+        put(fx + 0.075 * (u - 0.5) + featherW * v, fy + 0.028 * sin(PI * u), fz + 0.012 * nz,
+          ivory, 0.56, skyBlue, u);
+        putNormal(0, 0.3, 0.95);
         return;
       }
       if (part >= 90) {
-        ring(0.195 + 0.006 * v, 0.25, 0, plumeGold, 0.48, 0.68, 0.006, ivory, 0.24 * u);
+        // 悬浮圣光鎏金光环（高光星芒）
+        ring(0.205 + 0.005 * v, 0.26, 0, plumeGold, 0.76, 0.72, 0.005, ivory, 0.35 * u);
+        putNormal(0, 0.3, 0.95);
+        if (part === 93 && i % 6 === 0) hero();
         return;
       }
-      // All three fans grow from the same arched shoulder, with shorter coverts in front.
-      const side = i % 2 ? 1 : -1, tier = part < 46 ? 0 : part < 72 ? 1 : 2;
-      const count = 14 + tier * 4, quill = Math.floor(random() * count);
-      const s = part < 6 ? u : quill / (count - 1), bow = sin(PI * s);
-      const x = 0.065 + 1.045 * s, y = -0.10 + 0.842 * sin(PI * s / 2) - 0.032 * sin(tau * s);
-      const z = 0.19 * bow - 0.095 * s;
-      if (part < 6) {
-        put(side * (x + 0.021 * nx), y + 0.021 * v, z + 0.035 * nz, ivory, 0.51, plumeGold, s);
+      // 独立雕刻三层立体羽翼（飞羽 / 次级飞羽 / 覆羽），严格拉开前后景深并保留羽毛间的黑色缝隙！
+      const side = i % 2 ? 1 : -1;
+      const tier = part < 48 ? 0 : part < 74 ? 1 : 2;
+      // 控制每层羽毛根数，确保每根羽毛高密度刻画羽轴、羽缘与分叉羽尖
+      const count = tier === 0 ? 11 : tier === 1 ? 13 : 12;
+      const quill = Math.floor(random() * count);
+      const s = part < 7 ? u : quill / (count - 1), bow = sin(PI * s);
+      const x = 0.085 + 1.02 * s, y = -0.06 + 0.85 * sin(PI * s / 2) - 0.04 * sin(tau * s);
+      const z = 0.21 * bow - 0.10 * s;
+      if (part < 7) {
+        // 圣洁肩骨主脊
+        put(side * (x + 0.018 * nx), y + 0.018 * v, z + 0.026 * nz, ivory, 0.74, plumeGold, s);
+        putNormal(side * 0.2, 0.5, 0.85);
         return;
       }
-      const dx = 0.27 - 0.052 * tier + (0.999 - 0.005 * tier) * s + (0.11 - 0.026 * tier) * bow - x;
-      const dy = -0.71 + 0.20 * tier + (1.307 - 0.143 * tier) * s ** (1.87 - 0.22 * tier) - y;
-      // A bright shaft, fine oblique barbs and a convex vane tapering to a separate tip.
-      const shaft = random() < 0.15, across = shaft ? 0.042 * v : v;
-      const arc = sin(PI * u), width = (0.053 - 0.009 * tier) * arc ** 0.68;
-      const offset = across * width / Math.hypot(dx, dy);
-      const px = x + dx * u - dy * offset + 0.053 * arc * (1 - s);
+      const dx = 0.28 - 0.055 * tier + (1.02 - 0.01 * tier) * s + (0.12 - 0.028 * tier) * bow - x;
+      const dy = -0.74 + 0.23 * tier + (1.32 - 0.15 * tier) * s ** (1.84 - 0.20 * tier) - y;
+      // 明确区分：26% 明亮羽轴 + 26% 锐利羽缘轮廓 + 48% 斜向羽枝弧面（刻意收窄羽宽留出真实黑缝！）
+      const kind = random();
+      const isShaft = kind < 0.26;
+      const isEdge = !isShaft && kind < 0.52;
+      const across = isShaft ? 0.05 * v : isEdge ? (v < 0 ? -0.95 : 0.95) : v * 0.88;
+      const arc = sin(PI * u);
+      // 羽尖轻微自然分叉
+      const notch = u > 0.84 ? 1 - 0.35 * Math.exp(-((across) ** 2) * 18) : 1;
+      const width = (0.041 - 0.007 * tier) * arc ** 0.72 * notch;
+      const len = Math.hypot(dx, dy) || 1;
+      const offset = across * width / len;
+      const px = x + dx * u - dy * offset + 0.055 * arc * (1 - s);
       const py = y + dy * u + dx * offset;
-      const pz = z + (tier - 1) * 0.057 + arc * (0.088 - 0.038 * across ** 2) - 0.11 * u * s;
-      const sheen = shaft ? 0.84 : 0.43 + 0.10 * cos(104 * (u - 0.065 * Math.abs(across)));
+      // 拉开三层覆羽/飞羽前后景深间距，层次如雕塑般分明！
+      const pz = z + (tier - 1) * 0.095 + arc * (0.092 - 0.042 * across ** 2) - 0.12 * u * s;
+      const barb = 0.52 + 0.18 * cos(96 * (u - 0.08 * Math.abs(across)));
+      const weight = isShaft ? 0.96 : isEdge ? 0.78 : barb;
       const tip = tier === 0 ? (quill % 3 ? skyBlue : twilight) : tier === 1 ? plumeGold : ivory;
-      put(side * px, py, pz, tier ? ivory : plumeGold, sheen, tip, clamp((u - 0.16) * 1.45, 0, 1));
+      put(side * px, py, pz, isShaft ? ivory : (tier ? ivory : plumeGold), weight, tip, clamp((u - 0.22) * 1.4, 0, 1));
+      putNormal(side * (across * 0.35), 0.25 + 0.25 * (1 - u), 0.88 - 0.2 * Math.abs(across));
+      if (isShaft && u > 0.93 && tier === 0 && i % 4 === 0) hero();
     }
     function makeLandscape(part) {
       if (part < 70) {
@@ -765,27 +838,33 @@
         const weight = eye ? 0.37 : jaw ? 0.46 : groove ? 0.59 : speck ? 1.12 : belly ? 0.29 : 0.54;
         skin(t, 0.91 * r * h, r * d, tint, weight, shade, mix);
       } else if (part < 78) {
-        // Long swept pectorals, with pearly scallops on the leading edges.
-        const edge = part >= 75, chord = edge ? -1 : v;
-        const width = (0.044 + 0.046 * sin(PI * u) + 0.005 * cos(44 * u)) * sqrt(1 - u);
-        skin(0.318 + 0.31 * u + chord * width, -0.09 - 0.37 * u - 0.088 * sin(PI * u) + 0.014 * nz,
-          side * (0.258 + 0.51 * u), edge ? pearl : sea, edge ? 0.72 : 0.48, indigo, edge ? 0 : 0.5 + 0.42 * v);
+        // 厚重流线型巨型胸鳍（真实截面厚度 + 前缘珍珠星光结节！）
+        const edge = part >= 74, chord = edge ? -1 : v;
+        const width = (0.048 + 0.052 * sin(PI * u) + 0.006 * cos(42 * u)) * sqrt(1 - u);
+        const thick = (1 - chord * chord) * 0.024 * (1 - u * 0.7) * (i % 2 ? 1 : -1);
+        skin(0.315 + 0.315 * u + chord * width, -0.085 - 0.375 * u - 0.088 * sin(PI * u) + thick,
+          side * (0.258 + 0.525 * u), edge ? pearl : sea, edge ? 0.86 : 0.56, indigo, edge ? 0 : 0.5 + 0.42 * v);
+        if (edge && u > 0.25 && u < 0.85 && i % 9 === 0) hero();
       } else if (part < 89) {
-        const rim = part >= 87, chord = rim ? (v < 0 ? -1 : 1) : v;
-        const width = (0.064 + 0.092 * sin(PI * u)) * (1 - u ** 3);
-        const sweep = 0.025 + 0.286 * u * u + 0.048 * sin(PI * u);
-        skin(1 + (sweep + chord * width) / 1.94, 0.034 * sin(PI * u) + 0.018 * nz,
-          side * 0.48 * u, rim ? pearl : indigo, rim ? 0.64 : 0.53, sea, rim ? 0.42 : u);
+        // 宽阔尾鳍（刻意雕刻深邃「尾叶中央缺口」与星光镶边！）
+        const rim = part >= 86, chord = rim ? (v < 0 ? -1 : 1) : v;
+        const notch = 1 - 0.42 * Math.exp(-((u * 7.5) ** 2));
+        const width = (0.066 + 0.096 * sin(PI * u)) * (1 - u ** 3) * notch;
+        const sweep = 0.032 + 0.30 * u * u + 0.052 * sin(PI * u);
+        skin(1 + (sweep + chord * width) / 1.94, 0.038 * sin(PI * u) + 0.016 * nz,
+          side * (0.04 + 0.47 * u), rim ? pearl : indigo, rim ? 0.82 : 0.58, sea, rim ? 0.36 : u);
+        if (rim && u > 0.88 && i % 6 === 0) hero();
       } else if (part < 92) {
         const t = 0.64 + 0.082 * u + 0.065 * v * (1 - u);
-        skin(t, 0.141 + 0.085 * u - 0.076 * v * (1 - u), 0.024 * nz * (1 - u), indigo, 0.46, sea, u);
+        skin(t, 0.141 + 0.085 * u - 0.076 * v * (1 - u), 0.024 * nz * (1 - u), indigo, 0.52, sea, u);
       } else {
-        // Cluster the bubbles into wavering columns with smaller motes in between.
-        const k = i % 29, y = -0.42 + 1.24 * k / 28, dust = part >= 97;
-        const r = dust ? 0.11 * v : 0.009 + 0.004 * (k % 6);
-        put(-0.98 + 0.45 * (k % 5) + 0.09 * sin(k * 1.7) + r * cos(angle),
-          y + r * sin(angle), 0.44 * cos(k) + (dust ? 0.23 * nz : 0.004 * nz),
-          sea, dust ? 0.48 : 0.23, pearl, 0.5 + 0.5 * sin(angle));
+        // 环绕星鲸上升的璀璨星光气泡柱
+        const k = i % 24, y = -0.42 + 1.24 * k / 23, dust = part >= 97;
+        const r = dust ? 0.08 * v : 0.010 + 0.005 * (k % 5);
+        put(-0.92 + 0.44 * (k % 5) + 0.09 * sin(k * 1.7) + r * cos(angle),
+          y + r * sin(angle), 0.42 * cos(k) + (dust ? 0.18 * nz : 0.004 * nz),
+          sea, dust ? 0.52 : 0.38, pearl, 0.5 + 0.5 * sin(angle));
+        if (!dust && k % 4 === 0 && i % 10 === 0) hero();
       }
     }
     function makeMoon(part) {
@@ -1273,9 +1352,15 @@
         if (part < 44.0) {
           vec2 hub = vec2(0.0, 0.06);
           pos.xy = hub + wheel * (pos.xy - hub);
+          // 轮圈外沿 128 颗彩灯分段追逐流光脉冲！
+          if (part >= 38.0) {
+            float chase = pow(0.5 + 0.5 * sin(phaseT * 18.8495 - time * 5.2), 3.0);
+            color *= 0.72 + 0.68 * chase * uSculpt.w;
+            flare += uSculpt.w * uSparkle * 0.28 * chase;
+          }
         } else {
           float a = floor((part - 44.0) * 0.5) * 0.39269908;
-          vec2 hanger = 0.78 * vec2(cos(a), sin(a));
+          vec2 hanger = 0.785 * vec2(cos(a), sin(a));
           pos.xy += wheel * hanger - hanger;
         }
       }
@@ -1520,7 +1605,7 @@
       gl.uniform1f(uniforms.uText, animation[4]);
       gl.uniform1f(uniforms.uPrince, animation[5]);
       gl.uniform1f(uniforms.uCastle, animation[6]);
-      gl.uniform1f(uniforms.uShaded, clamp(landscape + animation[1] + animation[2] + animation[5] + animation[6], 0, 1));
+      gl.uniform1f(uniforms.uShaded, clamp(landscape + animation[0] + animation[1] + animation[2] + animation[3] + animation[5] + animation[6], 0, 1));
       gl.uniform1f(uniforms.uCinema, qualityTier === 'cinema' ? 1 : 0);
       gl.uniform1f(uniforms.uRainbow, params.rainbow);
       gl.uniform1f(uniforms.uVortex, currentVortex());
@@ -1970,7 +2055,9 @@
     assign('tunePureMode', 'checked', pureMode);
     if (layer) layer.hidden = pureMode;
     const layerBack = byId('photoLayerBack');
+    const layerMid = byId('photoLayerMid');
     if (layerBack) layerBack.hidden = pureMode;
+    if (layerMid) layerMid.hidden = pureMode;
     if (!changed) return;
     resize();
     if (!pureMode) placePhotos(cameraZoom());
@@ -1983,11 +2070,16 @@
   function placePhotos(zoom) {
     if (pureMode || !cards.length) return;
     const layerBack = byId('photoLayerBack');
+    const layerMid = byId('photoLayerMid');
     const totalCards = cards.length;
     const multiRing = totalCards > 12;
+    const narrow = width / Math.max(1, density) < 540;
     const densityScale = multiRing ? clamp(1 - (totalCards - 12) * 0.012, 0.74, 1) : 1;
     const expansion = effExpansion;
-    const baseRadius = 0.94 * (1 + (multiRing ? 1.48 : 1.3) * expansion);
+    // 手机炸开时稍微缩精巧 14% 并拉大排布半径与纵向层次，让卡片之间透出更多深空黑底和夹层闪烁星光！
+    const mobileSpread = narrow ? 1 + 0.16 * expansion : 1;
+    const mobileCompact = narrow ? 1 - 0.14 * expansion : 1;
+    const baseRadius = 0.94 * (1 + (multiRing ? 1.54 : 1.38) * expansion) * mobileSpread;
     let best = -Infinity;
     cards.forEach((card, index) => {
       let radius = baseRadius, phase, level;
@@ -1997,17 +2089,17 @@
         const perTier = Math.ceil(totalCards / 3);
         const slot = Math.floor(index / 3);
         phase = (slot + tier * 0.34) * tau / perTier + PI / 2;
-        const tierY = tier === 0 ? 0.56 : tier === 1 ? 0.0 : -0.56;
-        level = tierY + 0.14 * sin(phase * 2 + tier * 1.4);
-        radius = baseRadius * (tier === 1 ? 1.08 : 0.94);
+        const tierY = tier === 0 ? 0.62 : tier === 1 ? 0.0 : -0.62;
+        level = tierY + 0.15 * sin(phase * 2 + tier * 1.4);
+        radius = baseRadius * (tier === 1 ? 1.10 : 0.94);
       } else {
         phase = index * tau / totalCards + PI / 2;
-        level = 0.39 * sin(phase * 2 + 0.5) + (index % 2 ? 0.23 : -0.23);
+        level = (narrow ? 0.48 : 0.40) * sin(phase * 2 + 0.5) + (index % 2 ? 0.28 : -0.28);
       }
-      const up = level * (1 + expansion * 0.14) + 0.022 * sin(clock + phase);
+      const up = level * (1 + expansion * (narrow ? 0.24 : 0.15)) + 0.022 * sin(clock + phase);
       const { horizontal, vertical, perspective, back } = project(radius * cos(phase), up, radius * sin(phase), zoom);
       const depth = clamp(0.5 + back / (2 * radius), 0, 1);
-      const size = (0.64 + 0.52 * expansion) * densityScale * Math.sqrt(perspective * smooth.zoom);
+      const size = (0.64 + 0.50 * expansion) * densityScale * mobileCompact * Math.sqrt(perspective * smooth.zoom);
       const nxOff = clamp((horizontal - width * 0.5) / Math.max(1, width * 0.45), -1, 1);
       const nyOff = clamp((vertical - center) / Math.max(1, height * 0.45), -1, 1);
       const rotY = (-nxOff * 26).toFixed(1);
@@ -2017,8 +2109,12 @@
       card.style.opacity = (0.18 + 0.82 * depth ** 2.0).toFixed(3);
       card.style.zIndex = Math.round(3000 + back * 1000);
       card.classList.toggle('is-far', depth < 0.46);
-      if (layerBack && layer) {
-        const targetParent = back < -0.05 ? layerBack : layer;
+      // 6 层真·夹心分配（按归一化 depth 0..1 均匀分三层）：后排照片(z=1) <- 主星海(z=2) <- 中排照片(z=5) <- 夹层星光(z=6) <- 前排主照片(z=8) <- 近景星点(z=9)
+      if (layerBack && layerMid && layer) {
+        const targetParent = depth < 0.42 ? layerBack : depth < 0.72 ? layerMid : layer;
+        if (card.parentElement !== targetParent) targetParent.appendChild(card);
+      } else if (layerBack && layer) {
+        const targetParent = depth < 0.50 ? layerBack : layer;
         if (card.parentElement !== targetParent) targetParent.appendChild(card);
       }
       if (back > best) {
@@ -2079,6 +2175,7 @@
       card.type = 'button';
       card.className = 'float-photo';
       const image = document.createElement('img');
+      if (/^https?:\/\//i.test(photo.src)) image.crossOrigin = 'anonymous';
       image.onload = () => {
         if (!image.naturalWidth || !image.naturalHeight) return;
         const ratio = image.naturalWidth / image.naturalHeight;
@@ -2092,8 +2189,8 @@
       card.onclick = () => openPhotoAt(index);
       return card;
     });
-    const layerBack = byId('photoLayerBack');
-    layerBack?.replaceChildren();
+    byId('photoLayerBack')?.replaceChildren();
+    byId('photoLayerMid')?.replaceChildren();
     layer?.replaceChildren(...cards);
     select('album', name, 'aria-selected');
     byId('photoUploadInput')?.parentElement?.classList.toggle('is-active', uploadedUrls.length > 0 && name === 'all');
