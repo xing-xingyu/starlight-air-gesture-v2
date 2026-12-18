@@ -12,6 +12,7 @@
   const studio = byId('diyStudio'), toggle = byId('diyToggleBtn');
   const shape = byId('diyShapeSelect'), palette = byId('diyPaletteSelect'), bgm = byId('diyBgmSelect');
   const title = byId('diyTitleInput'), subtitle = byId('diySubInput');
+  const particleTextIn = byId('diyParticleTextInput'), storyIn = byId('diyStoryInput');
   const picker = byId('diyFileInput'), publish = byId('publishDiyBtn');
   const modal = byId('shareResultModal'), shareUrl = byId('shareUrlInput');
   const photos = [];
@@ -173,19 +174,22 @@
   }
 
   async function publishSpace() {
-    if (!title.value.trim() && !photos.length) {
-      status('先写个标题或添加一张照片，再送出你的星海吧 ✨');
+    const poetryCfg = window.StarlightPoetry?.getConfig?.() || {};
+    const pText = (particleTextIn?.value ?? poetryCfg.particleText ?? '').trim().slice(0, 48);
+    const sText = (storyIn?.value ?? poetryCfg.storyText ?? '').trim().slice(0, 600);
+    if (!title.value.trim() && !photos.length && !pText && !sText) {
+      status('先写个标题、星语文字或添加一张照片，再送出你的星海吧 ✨');
       title.focus();
       return;
     }
     const rawTitle = title.value.trim();
     const rawSub = subtitle.value.trim();
     const space = {
-      title: (rawTitle || '送你一片专属的星海').slice(0, 30),
+      title: (rawTitle || pText || '送你一片专属的星海').slice(0, 30),
       subtitle: rawSub.slice(0, 80),
       shape: shape.value, palette: palette.value, bgm: bgm.value, photos: []
     };
-    const controls = studio.querySelectorAll('.diy-body input, select, .diy-item-del, #publishDiyBtn');
+    const controls = studio.querySelectorAll('.diy-body input, .diy-body textarea, select, .diy-item-del, #publishDiyBtn');
     controls.forEach(control => control.disabled = true);
     status('正在准备专属链接…');
     try {
@@ -208,6 +212,16 @@
         }
       }));
       space.photos = uploaded;
+      if (pText || sText) {
+        space.photos.push({
+          __meta: 'starlight_v5',
+          particleText: pText,
+          storyText: sText,
+          style: poetryCfg.style || 'gold',
+          speed: poetryCfg.speed || 65,
+          sync3d: Boolean(poetryCfg.sync3d)
+        });
+      }
       status('正在保存你的星海…');
       await request(table, JSON.stringify(space), { 'Content-Type': 'application/json', Prefer: 'return=minimal' }, 1);
       shareUrl.value = byId('openSharePreviewLink').href = location.origin + location.pathname + '?s=' + shortId;
@@ -242,7 +256,33 @@
     toggle.onclick = () => showStudio(studio.hidden);
     byId('diyCloseBtn').onclick = () => showStudio(false);
     title.oninput = subtitle.oninput = () => banner(title.value.trim(), subtitle.value.trim());
-    shape.onchange = () => engine.setShape(shape.value);
+    if (particleTextIn) {
+      particleTextIn.oninput = () => {
+        const val = particleTextIn.value.trim();
+        window.StarlightPoetry?.setConfig?.({ particleText: val || '追上光，成为光' }, { switch3d: shape.value === 'text', autoPlay: false });
+      };
+    }
+    if (storyIn) {
+      storyIn.oninput = () => {
+        window.StarlightPoetry?.setConfig?.({ storyText: storyIn.value }, { switch3d: false, autoPlay: Boolean(storyIn.value.trim()) });
+      };
+    }
+    window.addEventListener('starlight:poetry-change', e => {
+      const d = e.detail || {};
+      if (particleTextIn && typeof d.particleText === 'string' && document.activeElement !== particleTextIn) {
+        particleTextIn.value = d.particleText;
+      }
+      if (storyIn && typeof d.storyText === 'string' && document.activeElement !== storyIn) {
+        storyIn.value = d.storyText;
+      }
+    });
+    shape.onchange = () => {
+      if (shape.value === 'text' && particleTextIn?.value.trim()) {
+        engine.setParticleText?.(particleTextIn.value.trim(), { switchShape: true });
+      } else {
+        engine.setShape(shape.value);
+      }
+    };
     palette.onchange = () => engine.setPalette(palette.value);
     bgm.onchange = () => audio.setTrack(bgm.value);
     picker.onchange = importPhotos;
@@ -277,16 +317,31 @@
       banner(main, sub);
       document.title = heading.textContent = main || defaultTitle;
       detail.textContent = sub || defaultSub;
+      const list = Array.isArray(space.photos) ? space.photos : [];
+      const meta = list.find(item => item && item.__meta === 'starlight_v5');
+      if (meta?.particleText) {
+        engine.setParticleText?.(meta.particleText, { switchShape: space.shape === 'text' });
+      }
       engine.setShape(space.shape);
       engine.setPalette(space.palette, { keepNative: true });
       audio.setTrack(space.bgm);
-      const list = Array.isArray(space.photos) ? space.photos : [];
       engine.setCustomPhotos(list.filter(photo => typeof photo?.src === 'string' &&
         photo.src.startsWith(publicPhotos)).slice(0, limit));
       enter.onclick = () => {
         audio.unlock();
         gate.hidden = true;
-        setTimeout(() => engine.setExploded(true), 400);
+        if (meta && (meta.particleText || meta.storyText)) {
+          window.StarlightPoetry?.setConfig?.({
+            particleText: meta.particleText || '',
+            storyText: meta.storyText || '',
+            style: meta.style || 'gold',
+            speed: meta.speed || 65,
+            sync3d: Boolean(meta.sync3d)
+          }, { switch3d: space.shape === 'text', autoPlay: Boolean(meta.storyText) });
+        }
+        if (space.shape !== 'text') {
+          setTimeout(() => engine.setExploded(true), 400);
+        }
       };
     } catch {
       heading.textContent = '暂时没能找到这片星海';

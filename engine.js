@@ -1,10 +1,13 @@
 (() => {
   'use strict';
+  // Starlight 5.0 Ultimate Cinema & Poetry Edition
   const byId = id => document.getElementById(id);
   let canvas = byId('starCanvas');
   const MAX_COUNT = 45000;
   const defaultCount = typeof matchMedia === 'function' && matchMedia('(max-width: 720px), (pointer: coarse)').matches ? 16000 : 28000;
   let activeCount = defaultCount;
+  let qualityTier = defaultCount <= 16000 ? 'balanced' : 'cinema';
+  let particleText = '追上光，成为光';
   const stars = 1500, fireworks = 400, trail = 9, ringSteps = 1024;
   const steady = MAX_COUNT + stars, total = steady + fireworks * trail + 2 * ringSteps;
   const { sin, cos, sqrt, random, PI } = Math;
@@ -17,7 +20,7 @@
     sakura: ['#ffc1d8', '#ff9666', '#fff2e6'],
     tangerine: ['#ffe8a3', '#ff7e33', '#ff5e6c']
   };
-  const names = ['tree', 'prince', 'butterfly', 'castle', 'landscape', 'moon', 'fireworks', 'saturn', 'galaxy', 'heart', 'lotus', 'helix', 'orange'];
+  const names = ['tree', 'prince', 'butterfly', 'castle', 'landscape', 'moon', 'fireworks', 'saturn', 'galaxy', 'heart', 'lotus', 'helix', 'orange', 'wings', 'dragon', 'whale', 'ferris', 'text'];
   const flashModes = ['off', 'diamond', 'aurora', 'party'];
   const flashLabels = ['🌟 闪烁', '💎 钻石闪', '🌌 极光闪', '💥 星爆闪'];
   const points = new Float32Array(total * 4);
@@ -31,9 +34,10 @@
   let shape = 'tree', palette = 'gold', morph = 1;
   let clock = 0, burst = 4, orbit = true, cruise = 0;
   let yaw = 0, pitch = 0, speedX = 0, speedY = 0, scale = 1;
-  let width, height, density, unit, center, galleryFit, render;
+  let width, height, density, unit, center, galleryFit, stageHeight, render;
   const neutral = { active: false, rotX: 0, rotY: 0, spread: 1, zoom: 1 };
   let hand = neutral;
+  let dualHand = { active: false, x1: 0.3, y1: 0.5, x2: 0.7, y2: 0.5, spread: 0 };
   const smooth = { ...neutral };
   const pointers = new Map();
 
@@ -48,6 +52,9 @@
   const params = { ...defaults };
   let pureMode = false, vortexStart = -Infinity;
   let butterfly = 0, butterflyStart = 0, landscape = 0, landscapeStart = 0;
+  const animatedShapes = ['wings', 'dragon', 'whale', 'ferris', 'text'];
+  const animation = new Float32Array(animatedShapes.length), animationStart = animation.slice();
+  let wheelAngle = 0, wheelStart = 0;
   let effExpansion = 0, manualSpread = 0, nativeMix = 1, fire = 0, fireStart = 0, beatSmooth = 0;
   let dirty = false, generated = activeCount;
   const gold = [1.45, 1.12, 0.52], snow = [0.95, 0.98, 1.05], ice = [0.68, 1.02, 1.45];
@@ -101,16 +108,104 @@
     return b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)));
   }
 
+  function putParticle(i, x, y, z, color, weight = 1, end = color, mix = 0) {
+    const p = i * 4, c = i * 3;
+    target[p] = x;
+    target[p + 1] = y;
+    target[p + 2] = z;
+    target[p + 3] = weight;
+    for (let k = 0; k < 3; k++) targetColor[c + k] = color[k] + (end[k] - color[k]) * mix;
+  }
+
+  function textLines(text) {
+    const lines = text.split('\n').map(line => line.trim()).filter(Boolean);
+    if (lines.length > 1) return [...lines.slice(0, 2), lines.slice(2).join(' ')].filter(Boolean);
+    const chars = Array.from(text);
+    const rows = Math.min(3, Math.ceil(chars.length / 8));
+    const result = [];
+    for (let left = rows; left > 1; left--) {
+      let cut = Math.ceil(chars.length / left);
+      // Prefer nearby word breaks and keep closing punctuation with the preceding line.
+      for (const offset of [0, -1, 1, -2, 2]) {
+        if (/[\s，。！？、,.!?]/.test(chars[cut + offset - 1])) {
+          cut += offset;
+          break;
+        }
+      }
+      if (/[，。！？、,.!?]/.test(chars[cut])) cut++;
+      result.push(chars.splice(0, cut).join('').trim());
+    }
+    return [...result, chars.join('').trim()].filter(Boolean);
+  }
+
+  // Reuse the raster for the incremental density batches, including an empty fallback mask.
+  let textMask;
+  function rasterizeText() {
+    const bitmap = document.createElement('canvas');
+    const w = bitmap.width = 960, h = bitmap.height = 440;
+    const pixels = [], edges = [];
+    const ctx = bitmap.getContext('2d');
+    if (!ctx) return { pixels, edges };
+    const lines = textLines(particleText);
+    const font = size => "bold " + size + "px 'Noto Serif SC', 'Songti SC', 'PingFang SC', 'Microsoft YaHei', sans-serif";
+    ctx.font = font(100);
+    const widest = Math.max(...lines.map(line => ctx.measureText(line).width), 1);
+    const size = Math.floor(Math.min(w * 0.84 * 100 / widest, h * 0.88 / (lines.length * 1.16)));
+    ctx.font = font(size);
+    ctx.fillStyle = '#fff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    lines.forEach((line, row) => {
+      ctx.fillText(line, w / 2, h / 2 + (row - (lines.length - 1) / 2) * size * 1.16, w * 0.86);
+    });
+    const { data } = ctx.getImageData(0, 0, w, h);
+    for (let i = 0; i < w * h; i++) {
+      const alpha = data[4 * i + 3];
+      if (alpha <= 75) continue;
+      pixels.push(i);
+      if (alpha < 210) edges.push(i);
+    }
+    return { pixels, edges };
+  }
+
+  function generateText(start, end) {
+    if (!start || !textMask) textMask = rasterizeText();
+    const { pixels, edges } = textMask;
+    const champagne = [1.58, 1.24, 0.62], rose = [1.62, 0.73, 0.72], frost = [0.51, 1.35, 1.65];
+    for (let i = start; i < end; i++) {
+      const part = partOf(i);
+      if (!pixels.length) {
+        putParticle(i, noise() * 0.57, noise() * 0.45, noise() * 0.48, champagne, 0.67, frost, random());
+      } else if (part < 88) {
+        // Parts 70–87 also receive extra edge glints in the vertex shader.
+        const edge = part >= 70 && edges.length;
+        const pool = edge ? edges : pixels;
+        const px = pool[Math.floor(random() * pool.length)];
+        const x = ((px % 960) + random() - 480) * 2.24 / 960;
+        const y = (220 - Math.floor(px / 960) - random()) * 1.16 / 440;
+        const front = edge ? random() < 0.48 : random() < 0.85;
+        const z = front ? 0.085 - 0.006 * random() : 0.17 * random() - 0.085;
+        if (!front) putParticle(i, x, y, z, honey, 0.29, champagne, (z + 0.085) / 0.17);
+        else if (edge || random() < 0.07) putParticle(i, x, y, z, [1.65, 1.55, 1.28], 0.58);
+        else putParticle(i, x, y, z, x < 0 ? champagne : rose, 0.46, x < 0 ? rose : frost,
+          clamp(x / 0.95 + (x < 0 ? 1 : 0), 0, 1));
+      } else if (part < 96) {
+        const a = tau * random(), r = 1 + noise() * 0.14;
+        putParticle(i, 1.09 * r * cos(a), 0.62 * r * sin(a), noise() * 0.45, champagne, 0.36, frost, random());
+      } else {
+        const x = 2 * random() - 1;
+        putParticle(i, x, -0.62 + 0.096 * x * x + noise() * 0.012, 0.1 * cos(PI * x),
+          champagne, 0.49, rose, (x + 1) / 2);
+      }
+    }
+  }
+
   // Each block contains the same proportions. Growing a model only needs its new suffix.
   function generate(name, start = 0, limit = activeCount) {
+    if (name === 'text') return generateText(start, limit);
     let i, angle, u, v, nx, nz;
-    function put(x, y, z, color, weight = 1, end = color, mix = 0) {
-      const p = i * 4, c = i * 3;
-      target[p] = x;
-      target[p + 1] = y;
-      target[p + 2] = z;
-      target[p + 3] = weight;
-      for (let k = 0; k < 3; k++) targetColor[c + k] = color[k] + (end[k] - color[k]) * mix;
+    function put(x, y, z, color, weight, end, mix) {
+      putParticle(i, x, y, z, color, weight, end, mix);
     }
     function ring(radius, tilt, roll, color, weight, y = 0, thickness = 0.009, end, mix) {
       const x = radius * cos(angle), z = radius * sin(angle);
@@ -124,6 +219,52 @@
       const w = size * (1 - u) * 0.23;
       put(x + r * cos(a) - w * v * sin(a), y + r * sin(a) + w * v * cos(a),
         z + w * nz, color, 0.18 + 0.72 * u);
+    }
+    function makeFerris(part) {
+      const neon = [wingRose, cyan, gilt, [1.08, 0.65, 1.65], [0.36, 1.52, 1.07]];
+      const side = random() < 0.5 ? -1 : 1;
+      const slot = Math.floor(random() * 16), spoke = slot * tau / 16;
+      if (part < 18) {
+        // Two main rims, inner rails and transverse trusses.
+        const brace = part >= 15, a = brace ? spoke : angle;
+        const r = (part < 12 || brace ? 0.78 : 0.715) + 0.005 * v;
+        put(r * cos(a), 0.06 + r * sin(a), 0.08 * (brace ? v : side),
+          part < 12 ? gilt : ice, 0.53, snow, 0.35 * u);
+      } else if (part < 32) {
+        const r = 0.095 + u * 0.685;
+        put(r * cos(spoke) + 0.003 * nx, 0.06 + r * sin(spoke) + 0.003 * v,
+          side * (0.04 + u * 0.04), ice, 0.49, neon[slot % 5], u);
+      } else if (part < 38) {
+        const r = part < 35 ? 0.098 : 0.079 * sqrt(u);
+        put(r * cos(angle), 0.06 + r * sin(angle), side * (0.12 - 0.055 * u),
+          honey, 0.54, snow, 1 - r * 7);
+      } else if (part < 44) {
+        const bulb = Math.floor(random() * 128), a = bulb * tau / 128;
+        put(0.825 * cos(a) + 0.007 * nx, 0.06 + 0.825 * sin(a) + 0.007 * v,
+          0.083 * side, neon[bulb % 5], 0.87);
+      } else if (part < 76) {
+        // Two region IDs per gondola. Rotate only its suspension point in the shader.
+        const cabin = Math.floor((part - 44) / 2), a = cabin * tau / 16;
+        const x = 0.78 * cos(a), y = 0.06 + 0.78 * sin(a);
+        const tint = neon[cabin % 5], roof = part % 2 === 0;
+        if (roof && u < 0.21) {
+          put(x + 0.033 * v * u / 0.21, y - 0.045 * u / 0.21, 0.105, gilt, 0.38);
+        } else if (roof && u < 0.51) {
+          put(x + side * 0.062, y - 0.047 - 0.048 * (u - 0.21) / 0.30, 0.105 + 0.044 * v, tint, 0.52);
+        } else {
+          const r = roof ? 0.072 * sqrt(u) : 0.064 * (1 - 0.24 * u * u);
+          put(x + r * cos(angle), y - (roof ? 0.022 + 0.026 * u : 0.095 + 0.049 * u),
+            0.105 + 0.75 * r * sin(angle), tint, 0.57, snow, roof ? 0.2 : 0.04);
+        }
+      } else if (part < 90) {
+        const beam = part >= 88, leg = beam ? 0.81 : u;
+        put((beam ? v : side) * 0.49 * leg + 0.012 * nx, 0.06 - 0.98 * leg + 0.01 * v,
+          (random() < 0.5 ? -1 : 1) * (0.145 + 0.10 * leg) + 0.01 * nz, ice, 0.46, gilt, leg);
+      } else {
+        const r = 0.70 + noise() * (part < 96 ? 0.014 : 0.17);
+        put(r * cos(angle), -0.92 + 0.009 * v, 0.62 * r * sin(angle),
+          neon[slot % 5], part < 96 ? 0.46 : 0.23, gilt, 0.32);
+      }
     }
     function makeButterfly(part) {
       const side = i % 2 ? 1 : -1;
@@ -155,6 +296,83 @@
         else if (r < 0.5) put(side * x, y, z, wingGold, 0.56, mid, r * 2);
         else if (r < 0.78) put(side * x, y, z, mid, 0.71, upper ? wingPurple : wingBlue, (r - 0.5) / 0.28);
         else put(side * x, y, z, upper ? wingPurple : wingBlue, edge ? 0.86 : 0.55, wingRose, (r - 0.78) / 0.22);
+      }
+    }
+    function makeDragon(part) {
+      const emerald = [0.10, 1.09, 0.63], vermilion = [1.58, 0.22, 0.08];
+      if (part < 74) {
+        // Wrap the seed so point sizes and glints vary along the entire spine.
+        const t = part < 62 ? (seeds[i] * 41) % 1 : part < 68 ? 0.12 : 0.54;
+        const a = 11.45 * t - 0.23, s = sin(a), c = cos(a);
+        const x = -0.81 * s, y = 0.55 - 1.36 * t + 0.046 * sin(a + 0.23), z = 0.56 * c;
+        // Horizontal normal to the elliptical coil, so the tube stays round at the turns.
+        const length = Math.hypot(0.56 * s, 0.81 * c);
+        const dx = -0.56 * s / length, dz = 0.81 * c / length;
+        const radius = 0.115 * (1 - t ** 2.6) + 0.009;
+        if (part < 50) {
+          // Scalloped, staggered scale rows with raised gold rims and a ribbed belly.
+          const h = sin(angle), row = angle * 12 / tau;
+          const scale = (1 + t * 74 + 0.34 * cos(tau * row) + 0.5 * Math.floor(row)) % 1;
+          const rim = scale > 0.83, belly = h < -0.66;
+          const r = radius * (1 + 0.08 * scale + 0.022 * noise());
+          const side = r * cos(angle);
+          const red = h > 0.57 || cos(25 * a + 3 * angle) > 0.82;
+          const base = belly ? honey : red ? vermilion : emerald;
+          put(x + dx * side, y + r * h, z + dz * side, base,
+            (rim ? 0.98 : 0.74) * (1 - 0.45 * t ** 5), gilt, rim ? 0.93 : belly ? 0.68 : 0.24 * scale);
+        } else if (part < 62) {
+          const tuft = 0.54 + 0.46 * cos(57 * tau * t);
+          const sweep = radius * (0.24 + 0.83 * tuft) * u;
+          put(x - dz * sweep + 0.017 * nx, y + radius * 0.87 + sweep * (1.35 - 0.58 * u),
+            z + dx * sweep + 0.017 * nz, ruby, 0.47 + 0.28 * u, gilt, u ** 2);
+        } else {
+          const side = (part - 62) % 6 < 3 ? -1 : 1;
+          const claw = (part - 62) % 3 === 2, bend = claw ? 1 : u;
+          const toe = claw ? i % 3 - 1 : 0;
+          const outward = side * (0.05 + 0.27 * bend + 0.045 * toe * u);
+          const reach = 0.13 * bend - 0.11 * sin(PI * bend) + (claw ? 0.108 * u : 0);
+          const r = claw ? 0.014 * (1 - u) : 0.044 - 0.019 * u;
+          put(x + dx * outward + dz * reach + r * nx,
+            y - 0.22 * bend + r * v + (claw ? 0.031 * sin(PI * u) - 0.036 * u : 0),
+            z + dz * outward - dx * reach + r * nz, claw ? gilt : emerald, 0.68, honey, 0.64 * u);
+        }
+        return;
+      }
+      if (part >= 95) {
+        if (part < 98) {
+          const r = 0.072 * Math.cbrt(u);
+          put(0.68 + r * nx, 0.40 + r * v, 0.73 + r * nz, [1.8, 1.74, 1.45], 0.74, honey, u);
+        } else {
+          const r = 0.112 + 0.009 * v + (i % 9 ? 0 : 0.036 * u);
+          put(0.68 + r * cos(angle), 0.40 + r * sin(angle) * 0.46, 0.73 + r * sin(angle) * 0.89,
+            gilt, 0.41 + 0.36 * cos(3 * angle), snow, 0.32 * u);
+        }
+        return;
+      }
+      // Local coordinates facing forward and right, with a split jaw and paired antlers.
+      const side = i % 2 ? 1 : -1;
+      function head(forward, up, across, color, weight, end, mix) {
+        put(0.185 + 0.866 * forward - 0.5 * across, 0.55 + up,
+          0.545 + 0.5 * forward + 0.866 * across, color, weight, end, mix);
+      }
+      if (part < 81) {
+        head(0.156 * nx, 0.135 * v, 0.15 * nz, emerald, 0.53, gilt, 0.55 * Math.max(0, v));
+      } else if (part < 85) {
+        const jaw = part === 84;
+        head(0.18 + 0.136 * nx, jaw ? -0.119 + 0.023 * v : -0.021 + 0.056 * v,
+          (jaw ? 0.077 : 0.093) * nz, jaw ? vermilion : emerald, 0.56, gilt, 0.44 + 0.31 * nx);
+      } else if (part < 87) {
+        head(0.109 + 0.029 * nx, 0.047 + 0.018 * v, side * 0.113 + 0.022 * nz, honey, 1.23, gilt, u);
+      } else if (part < 90) {
+        const branch = part === 89, h = branch ? 0.48 + 0.37 * u : u;
+        head(-0.20 * h ** 1.7 + (branch ? 0.117 * u : 0) + 0.019 * nx * (1 - h),
+          0.095 + 0.26 * h, side * (0.074 + 0.074 * h + 0.028 * sin(tau * h)) + 0.012 * nz,
+          honey, 0.51, gilt, h);
+      } else if (part < 92) {
+        head(-0.24 * u, 0.105 * v - 0.083 * u, side * (0.108 + 0.088 * sin(PI * u)), ruby, 0.52, gilt, u);
+      } else {
+        head(0.26 + 0.21 * sin(PI * u) - 0.22 * u, -0.015 + 0.103 * sin(tau * u) + 0.004 * v,
+          side * (0.063 + 0.38 * u) + 0.004 * nz, gilt, 0.55, snow, 0.48 * u);
       }
     }
     function makeCastle(part) {
@@ -207,6 +425,40 @@
           -0.445 + row * 0.153 + 0.065 * u, 0.261, gilt, 0.68);
       }
     }
+    const ivory = [1.55, 1.50, 1.42], plumeGold = [1.62, 1.24, 0.52];
+    const skyBlue = [0.52, 1.08, 1.65], twilight = [1.05, 0.65, 1.58];
+    function makeWings(part) {
+      if (part >= 94) {
+        put(1.25 * v, -0.72 + 1.5 * u, 0.38 * nz, ivory, 0.22 + 0.32 * random(), skyBlue, u);
+        return;
+      }
+      if (part >= 90) {
+        ring(0.195 + 0.006 * v, 0.25, 0, plumeGold, 0.48, 0.68, 0.006, ivory, 0.24 * u);
+        return;
+      }
+      // All three fans grow from the same arched shoulder, with shorter coverts in front.
+      const side = i % 2 ? 1 : -1, tier = part < 46 ? 0 : part < 72 ? 1 : 2;
+      const count = 14 + tier * 4, quill = Math.floor(random() * count);
+      const s = part < 6 ? u : quill / (count - 1), bow = sin(PI * s);
+      const x = 0.065 + 1.045 * s, y = -0.10 + 0.842 * sin(PI * s / 2) - 0.032 * sin(tau * s);
+      const z = 0.19 * bow - 0.095 * s;
+      if (part < 6) {
+        put(side * (x + 0.021 * nx), y + 0.021 * v, z + 0.035 * nz, ivory, 0.51, plumeGold, s);
+        return;
+      }
+      const dx = 0.27 - 0.052 * tier + (0.999 - 0.005 * tier) * s + (0.11 - 0.026 * tier) * bow - x;
+      const dy = -0.71 + 0.20 * tier + (1.307 - 0.143 * tier) * s ** (1.87 - 0.22 * tier) - y;
+      // A bright shaft, fine oblique barbs and a convex vane tapering to a separate tip.
+      const shaft = random() < 0.15, across = shaft ? 0.042 * v : v;
+      const arc = sin(PI * u), width = (0.053 - 0.009 * tier) * arc ** 0.68;
+      const offset = across * width / Math.hypot(dx, dy);
+      const px = x + dx * u - dy * offset + 0.053 * arc * (1 - s);
+      const py = y + dy * u + dx * offset;
+      const pz = z + (tier - 1) * 0.057 + arc * (0.088 - 0.038 * across ** 2) - 0.11 * u * s;
+      const sheen = shaft ? 0.84 : 0.43 + 0.10 * cos(104 * (u - 0.065 * Math.abs(across)));
+      const tip = tier === 0 ? (quill % 3 ? skyBlue : twilight) : tier === 1 ? plumeGold : ivory;
+      put(side * px, py, pz, tier ? ivory : plumeGold, sheen, tip, clamp((u - 0.16) * 1.45, 0, 1));
+    }
     function makeLandscape(part) {
       if (part >= 72) {
         // Shallow viewing angle keeps the water readable even with the camera level.
@@ -233,6 +485,57 @@
       const tint = clamp(h + fold + 0.12 * sin(22 * x), 0, 1);
       if (tint < 0.7) put(x, y, z, foothill, 0.77, jade, tint / 0.7);
       else put(x, y, z, jade, 0.85, sunrise, (tint - 0.7) / 0.3);
+    }
+    function makeWhale(part) {
+      const sea = [0.24, 1.22, 1.58], pearl = [1.45, 1.48, 1.60], indigo = [0.42, 0.58, 1.45];
+      const side = i % 2 ? 1 : -1;
+      // Local cross-sections bank progressively from the broad snout to the flukes.
+      function skin(t, h, d, tint, weight, end, mix) {
+        const bank = 0.17 + 0.42 * Math.min(1, t) ** 3;
+        const y = 0.31 - 0.79 * t + 0.26 * t * t - 0.08 * sin(PI * t);
+        put(1.07 - 1.94 * t, y + h * cos(bank) - d * sin(bank),
+          h * sin(bank) + d * cos(bank), tint, weight, end, mix);
+      }
+      if (part < 65) {
+        const groove = part >= 51 && part < 60, jaw = part >= 60 && part < 63, eye = part >= 63;
+        const t = eye ? 0.251 + 0.009 * cos(angle) : jaw ? 0.242 * u : groove ? 0.012 + 0.43 * u : u ** 1.38;
+        const nose = sqrt(1 - Math.max(0, 1 - t / 0.21) ** 2);
+        const taper = clamp((t - 0.21) / 0.79, 0, 1);
+        const r = nose * (0.31 - 0.269 * taper * taper * (3 - 2 * taper));
+        const lip = 0.07 - 0.32 * (t / 0.25) ** 1.5;
+        const a = groove ? (Math.floor(random() * 17) - 8) * 0.151 : angle;
+        const h = eye ? -0.115 + 0.054 * sin(angle) : jaw ? lip : -cos(a);
+        const d = eye || jaw ? side * sqrt(1 - h * h) : sin(a);
+        const belly = h < Math.max(-0.35, lip);
+        const speck = !belly && part < 5;
+        const tint = eye ? gilt : jaw || groove ? pearl : speck ? wingRose : belly ? pearl : sea;
+        const shade = speck ? violet : belly ? sea : indigo;
+        const mix = eye || jaw || groove ? 0 : speck ? u : belly ? 0.56 * (1 + h) : clamp(h + 0.18, 0, 1);
+        const weight = eye ? 0.37 : jaw ? 0.46 : groove ? 0.59 : speck ? 1.12 : belly ? 0.29 : 0.54;
+        skin(t, 0.91 * r * h, r * d, tint, weight, shade, mix);
+      } else if (part < 78) {
+        // Long swept pectorals, with pearly scallops on the leading edges.
+        const edge = part >= 75, chord = edge ? -1 : v;
+        const width = (0.044 + 0.046 * sin(PI * u) + 0.005 * cos(44 * u)) * sqrt(1 - u);
+        skin(0.318 + 0.31 * u + chord * width, -0.09 - 0.37 * u - 0.088 * sin(PI * u) + 0.014 * nz,
+          side * (0.258 + 0.51 * u), edge ? pearl : sea, edge ? 0.72 : 0.48, indigo, edge ? 0 : 0.5 + 0.42 * v);
+      } else if (part < 89) {
+        const rim = part >= 87, chord = rim ? (v < 0 ? -1 : 1) : v;
+        const width = (0.064 + 0.092 * sin(PI * u)) * (1 - u ** 3);
+        const sweep = 0.025 + 0.286 * u * u + 0.048 * sin(PI * u);
+        skin(1 + (sweep + chord * width) / 1.94, 0.034 * sin(PI * u) + 0.018 * nz,
+          side * 0.48 * u, rim ? pearl : indigo, rim ? 0.64 : 0.53, sea, rim ? 0.42 : u);
+      } else if (part < 92) {
+        const t = 0.64 + 0.082 * u + 0.065 * v * (1 - u);
+        skin(t, 0.141 + 0.085 * u - 0.076 * v * (1 - u), 0.024 * nz * (1 - u), indigo, 0.46, sea, u);
+      } else {
+        // Cluster the bubbles into wavering columns with smaller motes in between.
+        const k = i % 29, y = -0.42 + 1.24 * k / 28, dust = part >= 97;
+        const r = dust ? 0.11 * v : 0.009 + 0.004 * (k % 6);
+        put(-0.98 + 0.45 * (k % 5) + 0.09 * sin(k * 1.7) + r * cos(angle),
+          y + r * sin(angle), 0.44 * cos(k) + (dust ? 0.23 * nz : 0.004 * nz),
+          sea, dust ? 0.48 : 0.23, pearl, 0.5 + 0.5 * sin(angle));
+      }
     }
     function makeMoon(part) {
       if (part < 64) {
@@ -424,6 +727,14 @@
         const fuzz = bridge ? 0.017 : 0.056;
         put(r * cos(a) + nx * fuzz, 1.88 * t - 0.94 + v * fuzz, r * sin(a) + nz * fuzz,
           bridge ? gold : i % 2 ? cyan : [1.36, 0.37, 1.12], bridge ? 0.68 : 0.84);
+      } else if (name === 'wings') {
+        makeWings(part);
+      } else if (name === 'dragon') {
+        makeDragon(part);
+      } else if (name === 'whale') {
+        makeWhale(part);
+      } else if (name === 'ferris') {
+        makeFerris(part);
       } else if (part < 64) {
         const peel = 0.007 * sin(78 * v) * cos(93 * angle) + 0.005 * noise();
         const r = radial * (0.698 + 0.009 * cos(10 * angle) + peel);
@@ -504,10 +815,15 @@
     uniform mat3 rotation;
     uniform float expansion, uSize, uBreath, uNative, uFire, uExposure, uSparkle, uBokeh, uBeat;
     uniform float uButterfly, uLandscape, uRainbow, uVortex, uGain;
+    uniform vec4 uSculpt; // wings, dragon, whale, Ferris wheel morph weights
+    uniform float uWheelAngle, uText;
     uniform mediump vec2 uFlash;
     uniform vec3 first, second, third;
     varying mediump vec3 color;
     varying mediump float light, flare;
+    mat2 turn(float a) {
+      return mat2(cos(a), sin(a), -sin(a), cos(a));
+    }
     vec3 spectrum(float phase) {
       return 0.55 + 0.45 * cos(phase + vec3(0.0, 2.094, 4.188));
     }
@@ -550,12 +866,12 @@
           flare = 0.0;
           color = vec3(1.0, 0.58 + light * 0.25, 0.19);
           illuminate(vec3(position.xy, 0.0));
-          gl_PointSize = (position.z + flare * 4.0) * view.w;
+          gl_PointSize = clamp((position.z + flare * 4.0) * view.w, 1.0, 36.0);
         } else {
           light = (0.29 + pulse * 0.12) * (0.45 + seed);
           color = mix(vec3(0.72, 0.81, 1.0), first, 0.23);
           illuminate(position);
-          gl_PointSize = (1.4 + 3.2 * position.z + flare * 5.0) * view.w;
+          gl_PointSize = clamp((1.4 + 3.2 * position.z + flare * 5.0) * view.w, 1.0, 36.0);
         }
         return;
       }
@@ -564,6 +880,68 @@
       vec3 dye = mix(mix(first, second, smoothstep(0.0, 0.5, tint)), third, smoothstep(0.5, 1.0, tint));
       color = mix(dye, aColor, 0.955 * uNative);
       float part = aSparkle.y;
+      if (uSculpt.x > 0.0) {
+        if (part < 90.0) {
+          float side = sign(pos.x);
+          vec3 hinge = vec3(side * 0.065, -0.10, 0.0);
+          float flap = time * 1.12 - abs(pos.x) * 0.36;
+          pos -= hinge;
+          pos.xz = turn(side * uSculpt.x * (0.12 + 0.40 * sin(flap))) * pos.xz;
+          pos.xy = turn(side * uSculpt.x * 0.095 * cos(flap)) * pos.xy;
+          pos += hinge;
+        } else if (part < 94.0) {
+          pos.y += 0.022 * sin(time * 1.12) * uSculpt.x;
+        } else {
+          float h = mod(pos.y + 0.72 + time * (0.08 + 0.09 * seed), 1.5);
+          pos.y = mix(pos.y, h - 0.72, uSculpt.x);
+          pos.x += 0.037 * sin(time + phase) * uSculpt.x;
+          color *= mix(1.0, smoothstep(0.0, 0.14, min(h, 1.5 - h)), uSculpt.x);
+        }
+      }
+      if (uSculpt.y > 0.0) {
+        float spine = part < 62.0 ? fract(seed * 41.0) : (part < 68.0 ? 0.12 : (part < 74.0 ? 0.54 : 0.0));
+        float swim = time * 2.2 - spine * 12.0;
+        if (part >= 95.0) {
+          vec3 pearl = pos - vec3(0.68, 0.40, 0.73);
+          pearl.xy = turn(time * 1.8) * pearl.xy;
+          float heat = 0.5 + 0.5 * sin(time * 3.6);
+          pos = mix(pos, vec3(0.68, 0.40, 0.73) + pearl * (0.96 + 0.11 * heat), uSculpt.y);
+          color *= 1.0 + uSculpt.y * 0.46 * heat;
+        }
+        pos += uSculpt.y * (0.038 + 0.10 * spine) * vec3(cos(swim), sin(swim), 0.75 * sin(swim + 0.6));
+      }
+      if (uSculpt.z > 0.0) {
+        if (part < 92.0) {
+          // Suppress the far eye that would otherwise shine through the translucent head.
+          if (part >= 63.0 && part < 65.0) {
+            color *= mix(1.0, smoothstep(-0.12, 0.12, rotation[2].z * pos.z), uSculpt.z);
+          }
+          float tail = clamp((1.07 - pos.x) * 0.515, 0.0, 1.0);
+          float swim = time * 1.56 - 4.7 * tail;
+          pos.y += uSculpt.z * (0.034 + 0.18 * tail * tail) * sin(swim);
+          pos.z += uSculpt.z * 0.047 * cos(swim);
+        } else {
+          float h = mod(pos.y + 0.46 + time * 0.115, 1.32);
+          pos.y = mix(pos.y, h - 0.46, uSculpt.z);
+          pos.x += 0.044 * sin(time + 4.0 * h) * uSculpt.z;
+          color *= mix(1.0, smoothstep(0.0, 0.12, min(h, 1.32 - h)), uSculpt.z);
+        }
+      }
+      if (uSculpt.w > 0.0 && part < 76.0) {
+        mat2 wheel = turn(uWheelAngle);
+        if (part < 44.0) {
+          vec2 hub = vec2(0.0, 0.06);
+          pos.xy = hub + wheel * (pos.xy - hub);
+        } else {
+          float a = floor((part - 44.0) * 0.5) * 0.39269908;
+          vec2 hanger = 0.78 * vec2(cos(a), sin(a));
+          pos.xy += wheel * hanger - hanger;
+        }
+      }
+      if (uText > 0.0) {
+        if (part >= 70.0 && part < 88.0) flare += uText * uSparkle * 0.36 * pow(flash, 8.0);
+        if (part >= 88.0) pos.y += 0.023 * uText * sin(time + phase);
+      }
       if (uButterfly > 0.0) {
         if (part < 80.0) {
           float span = smoothstep(0.03, 0.85, abs(pos.x));
@@ -596,7 +974,7 @@
       wave *= wave;
       pos *= 1.0 + uBreath * 0.013 * sin(time * 1.2) + uBeat * 0.048 + wave * (0.2 + seed * 0.43);
       vec3 drift = vec3(sin(time + phase), cos(phase + time), sin(phase * 3.0 + time));
-      pos += drift * (uBreath * 0.004 + 0.061 * wave);
+      pos += drift * (uBreath * 0.004 * (1.0 - 0.9 * uText) + 0.061 * wave);
       pos.y += uBreath * motion.w * radius * 0.034 * sin(time * 1.6 + pos.x * 4.0 + pos.z * 2.0);
       pos = mix(pos, space + 0.018 * uBreath * drift, expansion);
       if (uVortex > 0.0) {
@@ -611,24 +989,28 @@
       light = (0.57 + 0.115 * pulse + uBeat * 0.28 + flare * 0.42 + expansion * 0.3) * min(depth, 1.6)
         * (1.0 - min(0.75, blur * 0.48)) * aMix * fade * uExposure;
       illuminate(pos);
-      gl_PointSize = (2.4 + seed * 2.4 + blur * 1.5 + flare * 10.0) * min(depth, 1.7) * view.w * uSize;
+      gl_PointSize = clamp((2.4 + seed * 2.4 + blur * 1.5 + flare * 10.0) * min(depth, 1.7) * view.w * uSize, 1.0, 36.0);
     }`;
   const fragment = `
     precision mediump float;
     uniform float uGlow;
+    uniform float uCinema;
     uniform mediump vec2 uFlash;
     varying vec3 color;
     varying float light, flare;
     void main() {
       vec2 offset = abs(gl_PointCoord * 2.0 - 1.0);
       float dist = dot(offset, offset);
-      float core = exp(-(13.0 + 55.0 * flare) * dist);
-      float halo = 0.24 * exp(-4.2 * dist);
-      float rays = exp(-28.0 * min(offset.x, offset.y)) * flare * (1.0 - max(offset.x, offset.y));
-      float glow = (core + uGlow * (halo + rays)) * (1.0 - smoothstep(0.55, 1.0, dist));
+      float core = exp(-(16.0 + 56.0 * flare) * dist);
+      float halo = 0.22 * exp(-5.8 * dist);
+      float bloom = 0.077 * exp(-2.6 * dist) * mix(1.0, 1.24, uCinema);
+      float ray = 1.0 - max(offset.x, offset.y);
+      float rays = exp(-32.0 * min(offset.x, offset.y)) * flare * ray * mix(0.94, 1.12, uCinema);
+      float glow = (core + uGlow * (halo + bloom + rays)) * (1.0 - smoothstep(0.58, 1.0, dist));
       float alpha = glow * light;
       if (uFlash.x > 2.5) alpha = clamp(alpha, 0.0, 0.84);
-      gl_FragColor = vec4(mix(color, vec3(1.0, 0.96, 0.88), core * 0.09), alpha);
+      vec3 chroma = max(vec3(0.0), mix(vec3(dot(color, vec3(0.299, 0.587, 0.114))), color, 1.12));
+      gl_FragColor = vec4(mix(chroma, vec3(1.0, 0.97, 0.91), core * 0.14), alpha);
     }`;
 
   const rgb = hex => hex.slice(1).match(/../g).map(pair => parseInt(pair, 16) / 255);
@@ -689,7 +1071,8 @@
     const uniforms = {};
     for (const name of ['view', 'motion', 'rotation', 'expansion', 'first', 'second', 'third',
       'uSize', 'uGlow', 'uBreath', 'uNative', 'uFire', 'uExposure', 'uSparkle', 'uBokeh', 'uBeat',
-      'uButterfly', 'uLandscape', 'uRainbow', 'uVortex', 'uFlash', 'uGain']) {
+      'uButterfly', 'uLandscape', 'uRainbow', 'uVortex', 'uFlash', 'uGain',
+      'uSculpt', 'uWheelAngle', 'uText', 'uCinema']) {
       uniforms[name] = gl.getUniformLocation(program, name);
     }
     // 电影级透明粒子拖尾残影衰减程序（保留底部星云与流星透明透出！）
@@ -769,6 +1152,10 @@
       gl.uniform1f(uniforms.uBeat, beatSmooth);
       gl.uniform1f(uniforms.uButterfly, butterfly);
       gl.uniform1f(uniforms.uLandscape, landscape);
+      gl.uniform4f(uniforms.uSculpt, animation[0], animation[1], animation[2], animation[3]);
+      gl.uniform1f(uniforms.uWheelAngle, wheelAngle);
+      gl.uniform1f(uniforms.uText, animation[4]);
+      gl.uniform1f(uniforms.uCinema, qualityTier === 'cinema' ? 1 : 0);
       gl.uniform1f(uniforms.uRainbow, params.rainbow);
       gl.uniform1f(uniforms.uVortex, currentVortex());
       gl.uniform2f(uniforms.uFlash, flashModes.indexOf(params.flashMode), 1 + 0.2 * clamp(beatSmooth, 0, 1));
@@ -891,6 +1278,7 @@
     const top = zen ? 0 : (byId('hudTop')?.offsetHeight || 0) * density;
     const bottom = zen ? 0 : (byId('hudBottom')?.offsetHeight || 0) * density;
     center = (height + top - bottom) / 2;
+    stageHeight = Math.max(height * 0.52, height - top - bottom);
     unit = Math.min(width * 0.435, Math.max(height * 0.26, (height - top - bottom) * 0.47));
     galleryFit = Math.min(1, width / (unit * 6.4), Math.max(0.4, (height - top - bottom - 170 * density) / (unit * 2.8)));
   }
@@ -915,17 +1303,31 @@
 
   function setShape(name) {
     if (!names.includes(name) || shape === name) return;
+    morphTo(name);
+    select('shape', name, 'aria-selected');
+  }
+
+  function setParticleText(text, opts = {}) {
+    const value = String(text ?? '').replace(/\r\n?/g, '\n').trim();
+    particleText = Array.from(value).slice(0, 48).join('').trim() || '追上光，成为光';
+    if (shape === 'text') morphTo('text');
+    else if (opts.switchShape) setShape('text');
+  }
+
+  function morphTo(name) {
     origin.set(points.subarray(0, activeCount * 4));
     originColor.set(colors.subarray(0, activeCount * 3));
     fireStart = fire;
     butterflyStart = butterfly;
     landscapeStart = landscape;
+    animationStart.set(animation);
+    wheelStart = Math.atan2(sin(wheelAngle), cos(wheelAngle));
+    if (name !== 'text') textMask = undefined;
     generated = activeCount;
     generate(name);
     shape = name;
     morph = 0;
     play('shape');
-    select('shape', name, 'aria-selected');
   }
 
   function assign(id, key, value) {
@@ -986,7 +1388,11 @@
   }
 
   function setDensity(count) {
-    if (![16000, 28000, MAX_COUNT].includes(count)) return;
+    if (![16000, 24000, 28000, 32000, MAX_COUNT].includes(count)) return;
+    const select = byId('tuneDensity');
+    if (select?.options && !Array.from(select.options).some(option => option.value === String(count))) {
+      select.add(new Option('电影超绚烂 · ' + count.toLocaleString() + ' 粒子', String(count)));
+    }
     assign('tuneDensity', 'value', String(count));
     if (count === activeCount) return;
     prepareDensity(count);
@@ -996,6 +1402,20 @@
       colors.set(targetColor.subarray(0, count * 3));
     }
     dirty = true;
+  }
+
+  function syncQualityTier() {
+    const cinema = qualityTier === 'cinema';
+    updateModeButton('qualityTierBtn', cinema, cinema ? '🎬' : '📱', cinema ? '电影超绚烂' : '流畅高颜');
+    assign('tuneQualityTier', 'value', qualityTier);
+  }
+
+  function setQualityTier(tier) {
+    if (tier !== 'balanced' && tier !== 'cinema') return;
+    qualityTier = tier;
+    if (tier === 'cinema') setDensity(defaultCount <= 16000 ? 24000 : 32000);
+    else if (activeCount > 16000) setDensity(16000);
+    syncQualityTier();
   }
 
   function setPalette(name, options = {}) {
@@ -1050,6 +1470,8 @@
 
   function resetTuning() {
     vortexStart = -Infinity;
+    qualityTier = defaultCount <= 16000 ? 'balanced' : 'cinema';
+    syncQualityTier();
     setParams({ ...defaults, density: defaultCount, background: '#06070d', palette: 'gold' });
     assign('tuneCustomColor', 'value', '#f2a256');
     showToast('已恢复星海默认参数 ✨');
@@ -1068,6 +1490,9 @@
   on('tuneCustomColor', 'input', event => setParams({ customColor: event.target.value }));
   on('tuneBgColor', 'input', event => setBackground(event.target.value));
   on('tuneDensity', 'change', event => setDensity(Number(event.target.value)));
+  on('qualityTierBtn', 'click', () => setQualityTier(qualityTier === 'cinema' ? 'balanced' : 'cinema'));
+  on('tuneQualityTier', 'change', event => setQualityTier(event.target.value));
+  syncQualityTier();
   on('flashQuickBtn', 'click', cycleFlashMode);
   on('tuneFlashMode', 'change', event => setFlashMode(event.target.value));
   on('vortexBtn', 'click', triggerVortex);
@@ -1340,20 +1765,33 @@
   window.StarlightEngine = {
     setExploded, toggleExploded, grabFrontPhoto, releasePhoto, openPhotoAt, isPhotoFocused, setAlbum, setCustomPhotos, toggleSound,
     setParams, setDensity, setBackground, resetTuning, resetView,
+    setParticleText, getParticleText: () => particleText,
+    setQualityTier, getQualityTier: () => qualityTier,
     setPureMode, isPureMode: () => pureMode, setFlashMode, cycleFlashMode, getFlashMode: () => params.flashMode, triggerVortex,
     getCameraSnapshot: () => ({
       rotation, expansion: effExpansion, zoom: cameraZoom(), unit, center, width, height, density,
-      pureMode, flashMode: params.flashMode, rainbow: params.rainbow, vortex: currentVortex()
+      shape, palette, pureMode, flashMode: params.flashMode, rainbow: params.rainbow, vortex: currentVortex(),
+      qualityTier, particleText, beat: beatSmooth, dualHand: { ...dualHand }
     }),
     setShape, nextShape: () => setShape(names[(names.indexOf(shape) + 1) % names.length]),
     getShape: () => shape, setPalette, triggerBurst, setAutoOrbit, showToast,
     setGestureState(state) {
-      if (!state.active && hand.active) {
+      const pair = state?.dualHand;
+      dualHand.active = Boolean(pair?.active);
+      if (dualHand.active) {
+        for (const key of ['x1', 'y1', 'x2', 'y2', 'spread']) {
+          if (!Number.isFinite(pair[key])) continue;
+          const value = clamp(pair[key], 0, key === 'spread' ? 1.45 : 1);
+          dualHand[key] += (value - dualHand[key]) * 0.32;
+        }
+      }
+      const active = state?.active || dualHand.active;
+      if (!active && hand.active) {
         pitch += smooth.rotX;
         yaw += smooth.rotY;
         smooth.rotX = smooth.rotY = 0;
       }
-      hand = state.active ? { ...neutral, ...state } : neutral;
+      hand = active ? { ...neutral, ...state, active: true } : neutral;
     }
   };
   document.querySelectorAll('[data-shape]').forEach(button => button.onclick = () => setShape(button.dataset.shape));
@@ -1413,7 +1851,12 @@
   }
 
   function cameraZoom() {
-    return smooth.zoom * smooth.spread * (1 + (galleryFit - 1) * effExpansion) * (pureMode ? 1.14 : 1);
+    // Leave room for the moving tips and the depth of the new models on portrait screens.
+    const stage = pureMode ? 1.14 : 1;
+    const inset = (x, y) => stage - Math.min(stage, 0.48 * width / (unit * x), 0.48 * stageHeight / (unit * y));
+    const fit = stage - animation[0] * inset(1.46, 1.02) - animation[1] * inset(1.17, 1.12)
+      - animation[2] * inset(1.46, 1.15) - animation[3] * inset(1.04, 1.04) - animation[4] * inset(1.14, 0.8);
+    return smooth.zoom * smooth.spread * (1 + (galleryFit - 1) * effExpansion) * fit;
   }
 
   let frameId, lastTime, wind = 0;
@@ -1430,6 +1873,10 @@
       fire = fireStart + (Number(shape === 'fireworks') - fireStart) * ease;
       butterfly = butterflyStart + (Number(shape === 'butterfly') - butterflyStart) * ease;
       landscape = landscapeStart + (Number(shape === 'landscape') - landscapeStart) * ease;
+      for (let i = 0; i < animation.length; i++) {
+        animation[i] = animationStart[i] + (Number(shape === animatedShapes[i]) - animationStart[i]) * ease;
+      }
+      if (shape !== 'ferris') wheelAngle = wheelStart * (1 - ease);
       for (let index = 0; index < activeCount * 3; index++) {
         colors[index] = originColor[index] + (targetColor[index] - originColor[index]) * ease;
       }
@@ -1437,8 +1884,15 @@
         points[index] = origin[index] + (target[index] - origin[index]) * ease;
       }
     }
+    if (shape === 'ferris') wheelAngle += elapsed * 0.19 * animation[3];
     if (!pointers.size) {
-      if (orbit && !hand.active && !isPhotoFocused()) cruise += elapsed * 0.105 * params.speed;
+      if (orbit && !hand.active && !isPhotoFocused()) {
+        if (shape === 'text') {
+          // Ease the automatic orbit back to a readable view without cancelling manual rotation.
+          const delta = 0.12 * sin(clock * 0.42) - cruise;
+          cruise += Math.atan2(sin(delta), cos(delta)) * (1 - Math.exp(-elapsed * 3.2 * params.speed));
+        } else cruise += elapsed * 0.105 * params.speed;
+      }
       yaw += speedY * elapsed;
       pitch += speedX * elapsed;
       speedX *= Math.exp(-5 * elapsed);
@@ -1446,11 +1900,15 @@
     }
     const blend = 1 - Math.exp(-elapsed * (hand.active ? 11 : 6));
     wind += (Number(shape === 'lotus') - wind) * blend;
+    // The gesture adapter also sends raw spread and zoom. Use one scale factor for both hands.
+    const pull = dualHand.spread / 1.45;
+    const gestureScale = dualHand.active ? 0.78 + 0.67 * pull : hand.zoom;
     for (const key of ['rotX', 'rotY', 'spread', 'zoom']) {
-      const desired = key === 'zoom' ? scale * hand.zoom : hand[key];
+      const desired = key === 'zoom' ? scale * gestureScale : key === 'spread' && dualHand.active ? 1 : hand[key];
       smooth[key] += (desired - smooth[key]) * blend;
     }
-    velocity += ((Number(exploded) - expansion) * 95 - velocity * 14) * elapsed;
+    const expansionTarget = dualHand.active ? pull * pull * (3 - 2 * pull) : Number(exploded);
+    velocity += ((expansionTarget - expansion) * 95 - velocity * 14) * elapsed;
     expansion += velocity * elapsed;
     const tuningBlend = 1 - Math.exp(-elapsed * 18);
     manualSpread += (params.spread - manualSpread) * tuningBlend;

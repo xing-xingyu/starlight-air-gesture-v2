@@ -19,12 +19,13 @@
   ];
 
   const messages = {
-    idle: '👋 请将手掌移入镜头前',
+    idle: '👋 请将手掌移入镜头前（支持单手 / 双手互动）',
     move: '👋 移动旋转 · 前后推拉缩放',
     open: '🖐️ 张掌 · 繁华星海盛放',
     fist: '✊ 握拳 · 聚拢星光雕塑',
     victory: '✌️ 比耶 · 切换星海造型',
-    pinch: '👌 捏合 · 隔空抓取照片特写'
+    pinch: '👌 捏合 · 隔空抓取照片特写',
+    dual: '⚡ 双手星穹 · 拉开撑爆星海 / 合拢聚星'
   };
 
   const paths = [
@@ -58,7 +59,7 @@
     if (overlay) overlay.style.transform = cfg.mirror ? 'scaleX(-1)' : 'none';
   }
 
-  function draw(points) {
+  function draw(handsList) {
     if (!pen || !overlay) return;
     const width = 320, height = 240;
     if (overlay.width !== width || overlay.height !== height) {
@@ -66,28 +67,56 @@
       overlay.height = height;
     }
     pen.clearRect(0, 0, width, height);
-    if (!points) return;
-    pen.lineWidth = 1.4;
-    pen.lineJoin = 'round';
-    pen.strokeStyle = 'rgba(255, 214, 142, 0.88)';
-    pen.beginPath();
-    for (const path of paths) {
-      path.forEach((index, step) => {
-        const point = points[index];
-        if (!step) pen.moveTo(point.x * width, point.y * height);
-        else pen.lineTo(point.x * width, point.y * height);
-      });
-    }
-    pen.stroke();
-    pen.fillStyle = '#fff2ce';
-    pen.shadowColor = '#ffa63b';
-    pen.shadowBlur = 7;
-    for (let tip = 0; tip < points.length; tip++) {
+    if (!handsList || !handsList.length) return;
+
+    const styles = [
+      { stroke: 'rgba(255, 214, 142, 0.88)', fill: '#fff2ce', glow: '#ffa63b' },
+      { stroke: 'rgba(126, 232, 255, 0.90)', fill: '#e6fcff', glow: '#4fd2ff' }
+    ];
+
+    // 双手同框时在小窗里同步画出等离子能量连线
+    if (handsList.length >= 2) {
+      const p1 = handsList[0][9], p2 = handsList[1][9];
+      const grad = pen.createLinearGradient(p1.x * width, p1.y * height, p2.x * width, p2.y * height);
+      grad.addColorStop(0, 'rgba(255, 212, 138, 0.92)');
+      grad.addColorStop(0.5, 'rgba(210, 165, 255, 0.95)');
+      grad.addColorStop(1, 'rgba(116, 234, 255, 0.92)');
+      pen.save();
+      pen.strokeStyle = grad;
+      pen.lineWidth = 2.4;
+      pen.shadowColor = '#a8e4ff';
+      pen.shadowBlur = 10;
       pen.beginPath();
-      pen.arc(points[tip].x * width, points[tip].y * height, tip && tip % 4 === 0 ? 3.2 : 1.7, 0, Math.PI * 2);
-      pen.fill();
+      pen.moveTo(p1.x * width, p1.y * height);
+      pen.lineTo(p2.x * width, p2.y * height);
+      pen.stroke();
+      pen.restore();
     }
-    pen.shadowBlur = 0;
+
+    handsList.forEach((points, hIdx) => {
+      const st = styles[hIdx % styles.length];
+      pen.lineWidth = 1.4;
+      pen.lineJoin = 'round';
+      pen.strokeStyle = st.stroke;
+      pen.beginPath();
+      for (const path of paths) {
+        path.forEach((index, step) => {
+          const point = points[index];
+          if (!step) pen.moveTo(point.x * width, point.y * height);
+          else pen.lineTo(point.x * width, point.y * height);
+        });
+      }
+      pen.stroke();
+      pen.fillStyle = st.fill;
+      pen.shadowColor = st.glow;
+      pen.shadowBlur = 7;
+      for (let tip = 0; tip < points.length; tip++) {
+        pen.beginPath();
+        pen.arc(points[tip].x * width, points[tip].y * height, tip && tip % 4 === 0 ? 3.2 : 1.7, 0, Math.PI * 2);
+        pen.fill();
+      }
+      pen.shadowBlur = 0;
+    });
   }
 
   function classify(points, previous) {
@@ -115,30 +144,63 @@
 
   function results(current, data) {
     const now = performance.now();
-    const landmarks = data.multiHandLandmarks?.[0];
+    const allHands = data.multiHandLandmarks || [];
+    const landmarks = allHands[0];
     if (!landmarks) {
       if (current.points && now - current.seen < 160) return;
       current.points = null;
+      current.points2 = null;
       current.anchor = null;
       current.mode = current.pending = 'idle';
       draw(null);
       if (badge && badge.textContent !== messages.idle) badge.textContent = messages.idle;
-      engine?.setGestureState({ active: false });
+      engine?.setGestureState({ active: false, dualHand: { active: false } });
       return;
     }
     const smoothTau = 52 / Math.max(0.4, cfg.sensitivity);
     const alpha = 1 - Math.exp(-Math.max(10, now - current.seen) / smoothTau);
     current.seen = now;
-    const points = landmarks.map((point, index) => {
-      const prior = current.points?.[index] || point;
+    const smoothHand = (raw, priorList) => raw.map((point, index) => {
+      const prior = priorList?.[index] || point;
       return {
         x: prior.x + alpha * (point.x - prior.x),
         y: prior.y + alpha * (point.y - prior.y),
         z: (prior.z || 0) + alpha * ((point.z || 0) - (prior.z || 0))
       };
     });
+    const points = smoothHand(landmarks, current.points);
     current.points = points;
-    draw(points);
+    const points2 = allHands[1] ? smoothHand(allHands[1], current.points2) : null;
+    current.points2 = points2;
+    draw(points2 ? [points, points2] : [points]);
+
+    const palmCenter = (pts, axis) => [0, 5, 9, 13, 17].reduce((sum, i) => sum + pts[i][axis], 0) / 5;
+
+    // ⚡ 双手互动模式（致敬并超越 NEBULA-HAND：双掌能量光桥 + 拉开无缝撑爆星海！）
+    if (points2) {
+      const hx1 = palmCenter(points, 'x'), hy1 = palmCenter(points, 'y');
+      const hx2 = palmCenter(points2, 'x'), hy2 = palmCenter(points2, 'y');
+      const sx1 = cfg.mirror ? 1 - hx1 : hx1;
+      const sx2 = cfg.mirror ? 1 - hx2 : hx2;
+      const dist = Math.hypot(sx2 - sx1, (hy2 - hy1) * 0.82);
+      const spread = Math.max(0, Math.min(1.45, (dist - 0.14) / 0.44));
+      const midX = (hx1 + hx2) * 0.5, midY = (hy1 + hy2) * 0.5;
+      if (!current.anchor) current.anchor = { horizontal: midX, vertical: midY };
+      const dir = cfg.mirror ? 1 : -1;
+      if (spread > 0.72) engine?.setExploded(true);
+      else if (spread < 0.22) engine?.setExploded(false);
+      current.mode = 'dual';
+      if (badge && badge.textContent !== messages.dual) badge.textContent = messages.dual;
+      engine?.setGestureState({
+        active: true,
+        rotX: (midY - current.anchor.vertical) * 2.8 * cfg.sensitivity,
+        rotY: dir * (current.anchor.horizontal - midX) * Math.PI * 2.6 * cfg.sensitivity,
+        zoom: 0.78 + spread * 0.78,
+        spread,
+        dualHand: { active: true, x1: sx1, y1: hy1, x2: sx2, y2: hy2, spread }
+      });
+      return;
+    }
 
     const { mode, palm } = classify(points, current.pending);
     lastPalmSize = palm;
@@ -151,7 +213,7 @@
       current.pending = mode;
       current.since = now;
     }
-    if (current.mode === 'idle') current.mode = 'move';
+    if (current.mode === 'idle' || current.mode === 'dual') current.mode = 'move';
     const holdLimit = holds[mode] / Math.max(0.55, Math.min(1.5, cfg.sensitivity));
     if (current.mode !== mode && now - current.since >= holdLimit) {
       current.mode = mode;
@@ -172,8 +234,7 @@
 
     const active = current.mode;
     if (badge && badge.textContent !== messages[active]) badge.textContent = messages[active];
-    const center = axis => [0, 5, 9, 13, 17].reduce((sum, i) => sum + points[i][axis], 0) / 5;
-    const horizontal = center('x'), vertical = center('y');
+    const horizontal = palmCenter(points, 'x'), vertical = palmCenter(points, 'y');
     if (!current.anchor) current.anchor = { horizontal, vertical };
     const dir = cfg.mirror ? 1 : -1;
     const depthRatio = Math.max(0.55, Math.min(2.1, palm / Math.max(0.06, cfg.refPalm)));
@@ -183,7 +244,8 @@
       active: true,
       rotX: (vertical - current.anchor.vertical) * 3.4 * cfg.sensitivity,
       rotY: dir * (current.anchor.horizontal - horizontal) * Math.PI * 3.0 * cfg.sensitivity,
-      zoom: Math.max(0.55, Math.min(2.15, zoom))
+      zoom: Math.max(0.55, Math.min(2.15, zoom)),
+      dualHand: { active: false }
     });
   }
 
@@ -303,7 +365,7 @@
         const model = new Hands({ locateFile: file => src.base + file });
         current.model = model;
         model.setOptions({
-          maxNumHands: 1,
+          maxNumHands: 2,
           modelComplexity: 0,
           minDetectionConfidence: cfg.threshold,
           minTrackingConfidence: cfg.threshold

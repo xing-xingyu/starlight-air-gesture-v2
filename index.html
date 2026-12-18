@@ -10,7 +10,7 @@
   <meta property="og:type" content="website" />
   <meta property="og:title" content="送你一片专属的星海 · 3D 隔空手势照片宇宙" />
   <meta property="og:description" content="点亮属于你的 22,000 颗钻闪星海、浪漫音乐与悬浮回忆胶片。© 宇诺" />
-  <link rel="stylesheet" href="style.css?v=20261218f" />
+  <link rel="stylesheet" href="style.css?v=20261218g" />
 </head>
 <body>
   <!-- 动态星云极光薄雾 + 夜空浪漫流星雨底层画布 -->
@@ -50,6 +50,10 @@
       <button type="button" class="pill-btn" id="pureModeBtn" aria-pressed="false" title="一键切换无照片纯粒子殿堂模式">
         <span aria-hidden="true">✨</span>
         <span>纯粒子</span>
+      </button>
+      <button type="button" class="pill-btn" id="poetryToggleBtn" aria-expanded="false" title="写下 3D 发光粒子字与星尘电影字幕">
+        <span aria-hidden="true">✍️</span>
+        <span>星语</span>
       </button>
       <button type="button" class="pill-btn" id="flashQuickBtn" title="一键循环切换全屏星光闪烁模式">
         <span aria-hidden="true">🌟</span>
@@ -93,8 +97,8 @@
   <aside class="tune-panel" id="tunePanel" hidden aria-label="粒子光效与氛围调参面板">
     <div class="tune-head">
       <div>
-        <strong>🎛️ 星海调参舱 3.0</strong>
-        <small>光效 · 色彩 · 极速手势 · 自动展演</small>
+        <strong>🎛️ 星海调参舱 5.0</strong>
+        <small>极光幕布 · 星核丝带 · 双手手势 · 展演</small>
       </div>
       <button type="button" class="tune-close" id="tuneCloseBtn" aria-label="收起调参面板">✕</button>
     </div>
@@ -108,6 +112,14 @@
 
     <div class="tune-body">
       <div class="tune-pane" data-tune-pane="fx">
+        <div class="tune-group">
+          <span class="tune-kicker">智能画质档位 · QUALITY TIER</span>
+          <select id="tuneQualityTier" class="tune-select" aria-label="智能画质档位">
+            <option value="balanced">📱 流畅高颜档（手机 60fps 优选）</option>
+            <option value="cinema" selected>🎬 电影超绚烂档（满配极光/丝带/高密度）</option>
+          </select>
+        </div>
+
         <div class="tune-group">
           <span class="tune-kicker">核心手感 · CORE</span>
           <div class="tune-row"><label for="tuneSize">粒子细度</label><output id="valSize">1.00x</output></div>
@@ -136,6 +148,15 @@
 
           <div class="tune-row"><label for="tuneBokeh">镜头景深散景</label><output id="valBokeh">100%</output></div>
           <input type="range" id="tuneBokeh" min="0" max="2" step="0.05" value="1.0" />
+
+          <div class="tune-row"><label for="tuneAurora">🌌 流动全屏极光幕布</label><output id="valAurora">95%</output></div>
+          <input type="range" id="tuneAurora" min="0" max="1.5" step="0.05" value="0.95" />
+
+          <div class="tune-row"><label for="tuneStarRain">🌠 动态星尘瀑布星雨</label><output id="valStarRain">85%</output></div>
+          <input type="range" id="tuneStarRain" min="0" max="1.5" step="0.05" value="0.85" />
+
+          <div class="tune-row"><label for="tuneCore">💎 实体星核与 3D 丝带</label><output id="valCore">100%</output></div>
+          <input type="range" id="tuneCore" min="0" max="1.6" step="0.05" value="1.0" />
 
           <div class="tune-row"><label for="tuneNebula">动态星云薄雾</label><output id="valNebula">72%</output></div>
           <input type="range" id="tuneNebula" min="0" max="1.5" step="0.05" value="0.72" />
@@ -221,7 +242,7 @@
             <button type="button" class="tune-action-btn" id="tuneCalibrateBtn">👌 校准手掌距离</button>
             <button type="button" class="tune-action-btn" id="resetViewBtn">🔄 重置 3D 视角</button>
           </div>
-          <p class="tune-note">已接入国内极速镜像与 320px 轻量推理，支持手掌前后推拉实时缩放星海！</p>
+          <p class="tune-note">已升级⚡双手星穹互动：单手旋转/推拉缩放/张掌炸开，伸出双手可拉出等离子能量光桥并直接撑爆星海！</p>
         </div>
       </div>
 
@@ -245,6 +266,92 @@
       <button type="button" class="tune-reset-btn" id="tuneResetBtn">↺ 恢复默认星海参数</button>
     </div>
   </aside>
+
+  <!-- ✍️ 5.0 星海文字秀工坊（3D 发光粒子立体字 + 逐字星尘打字机电影字幕） -->
+  <aside class="poetry-panel" id="poetryPanel" hidden aria-label="星海文字秀工坊">
+    <div class="tune-head">
+      <div>
+        <strong>✍️ 星海文字秀 · 5.0</strong>
+        <small>3D 发光粒子聚字 × 诗意打字机电影字幕</small>
+      </div>
+      <button type="button" class="tune-close" id="poetryCloseBtn" aria-label="收起星语面板">✕</button>
+    </div>
+    <div class="poetry-body">
+      <div class="tune-group">
+        <span class="tune-kicker">1. 3D 发光粒子立体字 · PARTICLE SCULPTURE</span>
+        <input type="text" id="poetry3dInput" class="poetry-input" maxlength="40" value="追上光，成为光" placeholder="输入短句或名字，化成旋转 3D 粒子字…" />
+        <button type="button" class="tune-action-btn" id="poetryForm3dBtn">✨ 立刻化作中央 3D 粒子字</button>
+      </div>
+
+      <div class="tune-group">
+        <span class="tune-kicker">2. 长段心里话 · STARLIGHT SUBTITLES</span>
+        <textarea id="poetryStoryInput" class="poetry-textarea" rows="4" maxlength="600" placeholder="写下一段想对 TA 说的话，将化作星尘打字机电影字幕在星海上温柔流淌，并一起封存进分享链接…"></textarea>
+        <label class="tune-check">
+          <input type="checkbox" id="poetrySync3dChk" />
+          <span>播到每一句时，同步把当前短句聚成 3D 粒子字</span>
+        </label>
+      </div>
+
+      <div class="tune-group">
+        <span class="tune-kicker">一键浪漫示例 · PRESETS</span>
+        <div class="poetry-presets">
+          <button type="button" class="poetry-chip" data-poetry-preset="chase">✨ 追光少年</button>
+          <button type="button" class="poetry-chip" data-poetry-preset="friend">🌹 致好朋友</button>
+          <button type="button" class="poetry-chip" data-poetry-preset="goodnight">🌙 晚安星海</button>
+          <button type="button" class="poetry-chip" data-poetry-preset="birthday">🎂 生日快乐</button>
+        </div>
+      </div>
+
+      <div class="tune-group">
+        <span class="tune-kicker">字幕光效与节奏 · STYLE</span>
+        <div class="poetry-styles">
+          <button type="button" class="poetry-chip is-active" data-poetry-style="gold" aria-pressed="true">✨ 鎏金星影</button>
+          <button type="button" class="poetry-chip" data-poetry-style="aurora" aria-pressed="false">🌌 极光幻彩</button>
+          <button type="button" class="poetry-chip" data-poetry-style="sakura" aria-pressed="false">🌸 樱霞柔光</button>
+        </div>
+        <div class="tune-row"><label for="poetrySpeedInput">打字星尘节奏</label><output id="valPoetrySpeed">65ms</output></div>
+        <input type="range" id="poetrySpeedInput" min="35" max="130" step="5" value="65" />
+      </div>
+    </div>
+    <div class="poetry-foot">
+      <button type="button" class="tune-action-btn tune-hero-btn" id="poetryPlayBtn">✨ 点亮星海文字秀</button>
+      <button type="button" class="tune-reset-btn" id="poetryClearBtn">收起字幕</button>
+    </div>
+  </aside>
+
+  <!-- 💌 逐字星尘打字机电影字幕舞台 -->
+  <section class="poetry-stage" id="poetryStage" data-style="gold" hidden aria-live="polite" aria-label="星海诗意字幕">
+    <div class="poetry-card">
+      <p class="poetry-line" id="poetryLine"></p>
+      <div class="poetry-bar">
+        <span class="poetry-counter" id="poetryCounter">✦ 星语</span>
+        <div class="poetry-mini-actions">
+          <button type="button" class="poetry-mini-btn" id="poetryPauseBtn" title="暂停或继续">⏸</button>
+          <button type="button" class="poetry-mini-btn" id="poetryNextBtn" title="下一句">⏭</button>
+          <button type="button" class="poetry-mini-btn" id="poetryExpandBtn" title="展开整封星海长信">📜 全文</button>
+          <button type="button" class="poetry-mini-btn" id="poetryHideStageBtn" title="隐藏字幕">✕</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 📜 整封星海来信弹窗 -->
+  <div class="photo-focus" id="poetryLetterModal" hidden role="dialog" aria-modal="true" aria-label="星海来信全文">
+    <div class="pf-backdrop" data-letter-close></div>
+    <div class="pf-frame poetry-letter-frame">
+      <div class="pf-top">
+        <span class="pf-badge">💌 星海来信 · 完整寄语</span>
+        <button type="button" class="pf-close" data-letter-close aria-label="关闭全文">✕</button>
+      </div>
+      <div class="poetry-letter-content">
+        <h3 id="poetryLetterTitle">追上光，成为光</h3>
+        <div class="poetry-letter-body" id="poetryLetterBody"></div>
+      </div>
+      <div class="pf-controls">
+        <button type="button" class="pf-nav-btn pf-return" data-letter-close>返回漫天星海 ✨</button>
+      </div>
+    </div>
+  </div>
 
   <!-- 📸 高清星海留念海报预览与保存弹窗 -->
   <div class="photo-focus" id="shotModal" hidden role="dialog" aria-modal="true" aria-label="高清星海留念海报">
@@ -279,11 +386,13 @@
     </div>
 
     <div class="diy-body">
-      <!-- 1. 专属标题与寄语 -->
+      <!-- 1. 专属标题与星语文字秀 -->
       <div class="diy-block">
-        <label class="diy-label" for="diyTitleInput">💌 1. 写给 TA 的浪漫标题与寄语</label>
+        <label class="diy-label" for="diyTitleInput">💌 1. 写给 TA 的浪漫标题、3D 粒子字与长段心里话</label>
         <input type="text" id="diyTitleInput" class="diy-input" maxlength="30" placeholder="比如：送给最特别的你 / 我们的星海回忆" />
-        <input type="text" id="diySubInput" class="diy-input" maxlength="80" placeholder="再写一句想对 TA 说的话（选填，比如：愿你永远追上光，成为光 ✨）" />
+        <input type="text" id="diySubInput" class="diy-input" maxlength="80" placeholder="顶部浪漫副标题（选填，比如：愿你永远追上光，成为光 ✨）" />
+        <input type="text" id="diyParticleTextInput" class="diy-input" maxlength="40" placeholder="✨ 3D 发光粒子立体字（选填，点下方造型选「✍️ 专属粒子字」即成 3D 旋转字）" />
+        <textarea id="diyStoryInput" class="diy-input diy-textarea" rows="3" maxlength="600" placeholder="✍️ 想对 TA 说的一段长心里话（选填，朋友点开链接后将以星尘打字机电影字幕温柔流淌）"></textarea>
       </div>
 
       <!-- 2. 添加自己的照片（初始 0 张，最多 30 张） -->
@@ -309,6 +418,11 @@
           <select id="diyShapeSelect" class="diy-select" aria-label="默认 3D 雕塑造型">
             <option value="tree">🎄 鎏金星光树</option>
             <option value="prince">🌹 小王子与玫瑰</option>
+            <option value="wings">🪽 天使之翼</option>
+            <option value="dragon">🐉 星光神龙</option>
+            <option value="whale">🐋 星尘鲸鱼</option>
+            <option value="ferris">🎡 梦幻摩天轮</option>
+            <option value="text">✍️ 专属 3D 粒子字</option>
             <option value="butterfly">🦋 幻彩星蝶</option>
             <option value="castle">🏰 星光城堡</option>
             <option value="landscape">⛰️ 千里江山</option>
@@ -411,6 +525,11 @@
       <div class="dock-row shape-row" role="tablist" aria-label="切换 3D 星海形态">
         <button type="button" class="chip-btn is-active" data-shape="tree" role="tab" aria-selected="true">🎄 鎏金星树</button>
         <button type="button" class="chip-btn" data-shape="prince" role="tab" aria-selected="false">🌹 小王子与玫瑰</button>
+        <button type="button" class="chip-btn" data-shape="wings" role="tab" aria-selected="false">🪽 天使之翼</button>
+        <button type="button" class="chip-btn" data-shape="dragon" role="tab" aria-selected="false">🐉 星光神龙</button>
+        <button type="button" class="chip-btn" data-shape="whale" role="tab" aria-selected="false">🐋 星尘鲸鱼</button>
+        <button type="button" class="chip-btn" data-shape="ferris" role="tab" aria-selected="false">🎡 梦幻摩天轮</button>
+        <button type="button" class="chip-btn" data-shape="text" role="tab" aria-selected="false">✍️ 专属粒子字</button>
         <button type="button" class="chip-btn" data-shape="butterfly" role="tab" aria-selected="false">🦋 幻彩星蝶</button>
         <button type="button" class="chip-btn" data-shape="castle" role="tab" aria-selected="false">🏰 星光城堡</button>
         <button type="button" class="chip-btn" data-shape="landscape" role="tab" aria-selected="false">⛰️ 千里江山</button>
@@ -432,7 +551,7 @@
           <button type="button" class="swatch" data-palette="tangerine" title="水豚橘光" aria-label="水豚橘光" aria-checked="false" role="radio"><i style="--c1:#ffe49e;--c2:#ff7a33"></i></button>
         </div>
 
-        <p class="dock-hint" id="dockHint">✊握拳聚拢 · 🖐️张掌繁华炸开照片星海 · 👌捏合抓图特写 · ✌️比耶换造型</p>
+        <p class="dock-hint" id="dockHint">✊握拳聚拢 · 🖐️张掌盛放星球星瓶 · ⚡双手拉开能量光桥 · ✍️点「星语」写 3D 粒子字与电影字幕</p>
 
         <div class="action-group">
           <button type="button" class="burst-btn burst-hero" id="explodeBtn" aria-pressed="false">💥 繁华炸开</button>
@@ -447,10 +566,11 @@
     © 宇诺 · GitHub: xing-xingyu/starlight-air-gesture-v2
   </a>
 
-  <script src="audio.js?v=20261218f"></script>
-  <script src="engine.js?v=20261218f"></script>
-  <script src="effects.js?v=20261218f"></script>
-  <script src="diy.js?v=20261218f"></script>
-  <script src="gesture.js?v=20261218f"></script>
+  <script src="audio.js?v=20261218g"></script>
+  <script src="engine.js?v=20261218g"></script>
+  <script src="effects.js?v=20261218g"></script>
+  <script src="poetry.js?v=20261218g"></script>
+  <script src="diy.js?v=20261218g"></script>
+  <script src="gesture.js?v=20261218g"></script>
 </body>
 </html>

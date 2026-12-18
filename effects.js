@@ -6,6 +6,9 @@
 
   const fx = {
     nebula: 0.72,      // 动态星云极光薄雾浓度 0 ~ 1.5
+    aurora: 0.95,      // 🌌 流动全屏极光幕布强度 0 ~ 1.5
+    starrain: 0.85,    // 🌠 动态星尘瀑布 / 银河星雨浓度 0 ~ 1.5
+    core: 1.0,         // 💎 电影级实体星核 + 3D 流光丝带强度 0 ~ 1.6
     meteors: 0.65,     // 浪漫流星雨频率 0 ~ 1.5
     wonders: 1.0,      // 展开宇宙奇观（圆润星空许愿瓶/迷你立体小星球/琉璃光球）0 ~ 1.8
     orbits: 1.0,       // 💫 3D 立体旋转发光星轨浓度 0 ~ 1.8
@@ -460,6 +463,267 @@
     c.restore();
   }
 
+  // 🌌 5.0 流动全屏极光幕布（随当前配色与音律柔波涌动，彻底告别纯黑背景）
+  const auroraThemes = {
+    gold: [[72, 224, 198], [248, 178, 96], [166, 118, 255]],
+    aurora: [[52, 240, 206], [102, 168, 255], [192, 112, 255]],
+    sakura: [[255, 138, 194], [255, 186, 128], [164, 132, 255]],
+    tangerine: [[255, 152, 74], [255, 96, 148], [116, 214, 255]]
+  };
+
+  function drawAuroraCurtain(c, time, pulse, snap) {
+    if (fx.aurora <= 0.01) return;
+    const isCinema = snap?.qualityTier !== 'balanced';
+    const colors = auroraThemes[snap?.palette] || auroraThemes.gold;
+    const count = isCinema ? 5 : 3;
+    const strength = fx.aurora * (isCinema ? 1.0 : 0.76) * (1 + pulse * 0.24);
+
+    c.save();
+    c.globalCompositeOperation = 'screen';
+    for (let b = 0; b < count; b++) {
+      const col = colors[b % colors.length];
+      const cx = W * (0.14 + (b / Math.max(1, count - 1)) * 0.72 + Math.sin(time * (0.18 + b * 0.04) + b * 1.9) * 0.11);
+      const cy = H * (0.20 + (b % 3) * 0.13 + Math.cos(time * (0.15 + b * 0.03) + b) * 0.06);
+      const rx = W * (0.34 + (b % 2) * 0.12);
+      const ry = H * (0.18 + (b % 3) * 0.05);
+      const tilt = Math.sin(time * 0.14 + b * 1.4) * 0.22 - 0.12 + (b % 2) * 0.24;
+      const alpha = Math.min(0.24, (0.115 - (b % 3) * 0.014) * strength);
+      if (alpha <= 0.004) continue;
+
+      c.save();
+      c.translate(cx, cy);
+      c.rotate(tilt);
+      c.scale(1, ry / Math.max(1, rx));
+      const grad = c.createRadialGradient(0, 0, 0, 0, 0, rx);
+      grad.addColorStop(0, `rgba(${col[0]}, ${col[1]}, ${col[2]}, ${alpha.toFixed(3)})`);
+      grad.addColorStop(0.42, `rgba(${col[0]}, ${col[1]}, ${col[2]}, ${(alpha * 0.48).toFixed(3)})`);
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      c.fillStyle = grad;
+      c.beginPath();
+      c.arc(0, 0, rx, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    }
+    c.restore();
+  }
+
+  // 🌠 5.0 动态星尘瀑布 / 银河星雨（丝滑落星尘，电影档满配，手机档轻量 60fps）
+  const rainDrops = Array.from({ length: 68 }, (_, i) => ({
+    x: (Math.sin(i * 43.17 + 1.2) * 0.5 + 0.5),
+    y: (Math.sin(i * 91.73 + 3.4) * 0.5 + 0.5),
+    speed: 0.045 + (i % 9) * 0.014,
+    drift: -0.012 + (i % 5) * 0.005,
+    len: 18 + (i % 7) * 9,
+    size: 1.0 + (i % 4) * 0.55,
+    ph: i * 1.31,
+    color: ['255,238,196', '156,232,255', '255,198,230', '208,186,255', '255,212,148'][i % 5]
+  }));
+
+  function drawStarRain(c, dt, time, pulse, snap) {
+    if (fx.starrain <= 0.01) return;
+    const isCinema = snap?.qualityTier !== 'balanced';
+    const count = isCinema ? rainDrops.length : 28;
+    const alphaBase = Math.min(0.72, (0.28 + pulse * 0.14) * fx.starrain * (isCinema ? 1.0 : 0.82));
+
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    c.lineCap = 'round';
+    for (let i = 0; i < count; i++) {
+      const r = rainDrops[i];
+      r.y += r.speed * dt * (0.75 + fx.starrain * 0.45);
+      r.x += r.drift * dt;
+      if (r.y > 1.08) {
+        r.y = -0.08;
+        r.x = (r.x + 0.37) % 1;
+      }
+      if (r.x < -0.05) r.x += 1.1;
+      if (r.x > 1.05) r.x -= 1.1;
+
+      const tw = 0.45 + 0.55 * Math.sin(time * 3.1 + r.ph);
+      const a = alphaBase * tw;
+      if (a < 0.04) continue;
+      const sx = r.x * W;
+      const sy = r.y * H;
+      const lenPx = r.len * dpr * (0.7 + fx.starrain * 0.45);
+      const tx = sx - r.drift * 90 * dpr;
+      const ty = sy - lenPx;
+
+      const g = c.createLinearGradient(sx, sy, tx, ty);
+      g.addColorStop(0, `rgba(${r.color}, ${a.toFixed(3)})`);
+      g.addColorStop(1, `rgba(${r.color}, 0)`);
+      c.strokeStyle = g;
+      c.lineWidth = r.size * dpr * 0.9;
+      c.beginPath();
+      c.moveTo(sx, sy);
+      c.lineTo(tx, ty);
+      c.stroke();
+
+      if (i % 3 === 0) {
+        drawFourStar(c, sx, sy, r.size * dpr * 2.1, `rgba(${r.color}, 1)`, a * 0.95);
+      }
+    }
+    c.restore();
+  }
+
+  // 💎 5.0 电影级实体星核 + 3D 双螺旋流光丝带（致敬并超越 NEBULA 实体细节层）
+  function drawCoreAndRibbons(c, time, pulse, snap) {
+    if (fx.core <= 0.01 || !snap || !snap.rotation) return;
+    const isCinema = snap.qualityTier !== 'balanced';
+    const rot = snap.rotation;
+    const scaleRatio = W / Math.max(1, snap.width);
+    const unitPx = snap.unit * scaleRatio;
+    const cx = W * 0.5;
+    const cy = snap.center * scaleRatio;
+    const fadeOut = Math.max(0.12, 1 - snap.expansion * 0.78);
+    const boost = fx.core * fadeOut * (snap.pureMode ? 1.15 : 0.92);
+    if (boost < 0.05) return;
+
+    const proj = (x, y, z) => {
+      const back = rot[2] * x + rot[5] * y + rot[8] * z;
+      const persp = 3.8 / Math.max(0.45, 3.8 - back);
+      const f = unitPx * persp * snap.zoom;
+      return [cx + f * (rot[0] * x + rot[6] * z), cy - f * (rot[1] * x + rot[4] * y + rot[7] * z), back, persp];
+    };
+
+    c.save();
+    // A. 中央体积感多层次发光星核 / 实体通透星球细节
+    const centerP = proj(0, 0, 0);
+    const coreR = Math.max(24, unitPx * 0.42 * snap.zoom);
+    c.globalCompositeOperation = 'screen';
+
+    if (snap.shape === 'saturn') {
+      const r = unitPx * 0.34 * snap.zoom;
+      const g = c.createRadialGradient(centerP[0] - r * 0.3, centerP[1] - r * 0.3, r * 0.06, centerP[0], centerP[1], r);
+      g.addColorStop(0, `rgba(255, 242, 206, ${(0.42 * boost).toFixed(3)})`);
+      g.addColorStop(0.55, `rgba(232, 152, 72, ${(0.28 * boost).toFixed(3)})`);
+      g.addColorStop(1, 'rgba(62, 24, 12, 0)');
+      c.fillStyle = g;
+      c.beginPath();
+      c.arc(centerP[0], centerP[1], r, 0, Math.PI * 2);
+      c.fill();
+    } else if (snap.shape === 'moon') {
+      const r = unitPx * 0.56 * snap.zoom;
+      const g = c.createRadialGradient(centerP[0] - r * 0.16, centerP[1] - r * 0.12, r * 0.08, centerP[0], centerP[1], r);
+      g.addColorStop(0, `rgba(255, 244, 206, ${(0.34 * boost).toFixed(3)})`);
+      g.addColorStop(0.5, `rgba(176, 210, 255, ${(0.18 * boost).toFixed(3)})`);
+      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      c.fillStyle = g;
+      c.beginPath();
+      c.arc(centerP[0], centerP[1], r, 0, Math.PI * 2);
+      c.fill();
+    } else {
+      const haloR = coreR * (1.85 + pulse * 0.28);
+      const colMap = {
+        wings: ['255, 246, 224', '128, 206, 255'],
+        dragon: ['255, 198, 92', '255, 86, 98'],
+        whale: ['112, 232, 255', '156, 126, 255'],
+        ferris: ['255, 186, 228', '118, 224, 255'],
+        text: ['255, 226, 162', '126, 218, 255'],
+        prince: ['255, 148, 178', '255, 214, 134']
+      };
+      const [cA, cB] = colMap[snap.shape] || ['255, 218, 152', '138, 186, 255'];
+      const g = c.createRadialGradient(centerP[0], centerP[1], 0, centerP[0], centerP[1], haloR);
+      g.addColorStop(0, `rgba(${cA}, ${(0.22 * boost).toFixed(3)})`);
+      g.addColorStop(0.45, `rgba(${cB}, ${(0.11 * boost).toFixed(3)})`);
+      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      c.fillStyle = g;
+      c.beginPath();
+      c.arc(centerP[0], centerP[1], haloR, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    // B. 3D 环绕双螺旋流光丝带（丝绸渐层 + 奔跑星珠）
+    c.globalCompositeOperation = 'lighter';
+    const ribbonCount = isCinema ? 2 : 1;
+    const ribbonSteps = isCinema ? 72 : 48;
+    const ribbonColors = ['255, 212, 138', '132, 226, 255'];
+    for (let ri = 0; ri < ribbonCount; ri++) {
+      const dir = ri === 0 ? 1 : -1;
+      const pts = [];
+      for (let k = 0; k <= ribbonSteps; k++) {
+        const u = k / ribbonSteps;
+        const a = u * Math.PI * 3.4 + time * 0.55 * dir + ri * Math.PI;
+        const rad = (0.76 + 0.34 * Math.sin(u * Math.PI)) * (snap.shape === 'text' ? 1.18 : 1.0);
+        const x = rad * Math.cos(a);
+        const y = (u - 0.5) * 1.48 + Math.sin(u * Math.PI * 2 + time * 0.8) * 0.08;
+        const z = rad * Math.sin(a);
+        pts.push(proj(x, y, z));
+      }
+      const alpha = Math.min(0.46, (0.20 + pulse * 0.10) * boost);
+      c.strokeStyle = `rgba(${ribbonColors[ri]}, ${alpha.toFixed(3)})`;
+      c.lineWidth = (isCinema ? 2.4 : 1.7) * dpr;
+      c.lineCap = 'round';
+      c.beginPath();
+      pts.forEach((p, idx) => idx ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]));
+      c.stroke();
+
+      // 丝带头尾闪耀星珠
+      const head = pts[Math.floor(((time * 0.38 + ri * 0.5) % 1) * ribbonSteps)];
+      if (head) {
+        drawFourStar(c, head[0], head[1], (7.5 + pulse * 3.5) * dpr * Math.min(1.4, head[3]), '#fff6dc', Math.min(0.95, alpha * 2.4));
+      }
+    }
+    c.restore();
+  }
+
+  // ⚡ 5.0 双手星穹等离子能量光桥（致敬并超越 NEBULA-HAND）
+  function drawDualHandBridge(c, time, pulse, snap) {
+    const dh = snap?.dualHand;
+    if (!dh || !dh.active) return;
+    const x1 = dh.x1 * W, y1 = dh.y1 * H;
+    const x2 = dh.x2 * W, y2 = dh.y2 * H;
+    const mx = (x1 + x2) * 0.5, my = (y1 + y2) * 0.5;
+    const dx = x2 - x1, dy = y2 - y1;
+    const len = Math.max(20, Math.hypot(dx, dy));
+    const nx = -dy / len, ny = dx / len;
+
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+
+    // 1. 左右掌心能量光团
+    [[x1, y1, '255, 206, 122', '#fff4d6'], [x2, y2, '112, 232, 255', '#e4fbff']].forEach(([px, py, rgb, core]) => {
+      const r = (34 + dh.spread * 24 + pulse * 14) * dpr;
+      const g = c.createRadialGradient(px, py, 0, px, py, r);
+      g.addColorStop(0, core);
+      g.addColorStop(0.28, `rgba(${rgb}, 0.78)`);
+      g.addColorStop(0.65, `rgba(${rgb}, 0.24)`);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = g;
+      c.beginPath();
+      c.arc(px, py, r, 0, Math.PI * 2);
+      c.fill();
+      drawFourStar(c, px, py, r * 0.52, core, 0.92);
+    });
+
+    // 2. 三股霓虹等离子电流光桥
+    const strands = [
+      { color: '255, 214, 138', amp: 14, freq: 3.5, width: 2.6 },
+      { color: '188, 138, 255', amp: 20, freq: 5.2, width: 2.0 },
+      { color: '112, 234, 255', amp: 12, freq: 4.4, width: 1.8 }
+    ];
+    for (let s = 0; s < strands.length; s++) {
+      const st = strands[s];
+      c.strokeStyle = `rgba(${st.color}, ${(0.68 + dh.spread * 0.18).toFixed(3)})`;
+      c.lineWidth = st.width * dpr;
+      c.beginPath();
+      const segs = 28;
+      for (let i = 0; i <= segs; i++) {
+        const u = i / segs;
+        const env = Math.sin(u * Math.PI);
+        const off = Math.sin(u * Math.PI * st.freq + time * 9.5 + s * 2.1) * st.amp * dpr * env * (0.65 + dh.spread * 0.5);
+        const px = x1 + dx * u + nx * off;
+        const py = y1 + dy * u + ny * off;
+        if (i === 0) c.moveTo(px, py);
+        else c.lineTo(px, py);
+      }
+      c.stroke();
+    }
+
+    // 3. 光桥中心星核脉冲闪光
+    drawFourStar(c, mx, my, (16 + dh.spread * 18 + pulse * 10) * dpr, '#fff8e8', 0.95);
+    c.restore();
+  }
+
   function resize() {
     if (!bgCanvas) return;
     dpr = Math.min(window.devicePixelRatio || 1, 1.5);
@@ -493,7 +757,12 @@
     if (!document.hidden && ctx) {
       t += dt;
       const pulse = (window.StarlightAudio?.getPulse?.() || 0) * fx.musicReact;
+      const snap = window.StarlightEngine?.getCameraSnapshot?.();
       ctx.clearRect(0, 0, W, H);
+
+      // 0. 🌌 5.0 流动全屏极光幕布 + 动态星尘瀑布
+      drawAuroraCurtain(ctx, t, pulse, snap);
+      drawStarRain(ctx, dt, t, pulse, snap);
 
       // 1. 电影感流动星云极光薄雾
       if (fx.nebula > 0.01) {
@@ -560,9 +829,11 @@
         ctx.restore();
       }
 
-      // 3. 💫 3D 旋转发光星轨 + 🌌 展开宇宙奇观（星球/星瓶） + 🌟 全屏星光闪烁光幕
+      // 3. 💎 实体星核与 3D 流光丝带 + 💫 旋转发光星轨 + 🌌 展开宇宙奇观 + ⚡ 双手能量光桥 + 🌟 全屏星光闪烁
+      drawCoreAndRibbons(ctx, t, pulse, snap);
       drawOrbits(ctx, t, pulse);
       drawWonders(ctx, t, pulse);
+      drawDualHandBridge(ctx, t, pulse, snap);
       drawFlashLayer(ctx, t, pulse);
     }
     requestAnimationFrame(renderLoop);
@@ -661,12 +932,22 @@
         }
       }
 
+      // 4.5 若有正在流淌的星海诗意字幕，优雅印在画面下方
+      const poetryLine = window.StarlightPoetry?.getCurrentLine?.();
+      if (poetryLine) {
+        c.shadowBlur = 16 * scale;
+        c.shadowColor = 'rgba(248, 180, 104, 0.55)';
+        c.fillStyle = '#fff3de';
+        c.font = `600 ${Math.round(24 * scale)}px "Noto Serif SC", "Songti SC", serif`;
+        c.fillText(poetryLine.slice(0, 34), cw * 0.5, ch - Math.round(74 * scale));
+      }
+
       // 5. 精致底部鎏金落款
       c.shadowBlur = 8 * scale;
       c.shadowColor = 'rgba(0,0,0,0.65)';
       c.fillStyle = 'rgba(255, 232, 198, 0.72)';
       c.font = `500 ${Math.round(15 * scale)}px "JetBrains Mono", Consolas, monospace`;
-      const mark = byId('copyrightMark')?.textContent?.trim() || '© 宇诺 · Starlight Air Gesture 3.0';
+      const mark = byId('copyrightMark')?.textContent?.trim() || '© 宇诺 · Starlight Air Gesture 5.0';
       c.fillText(mark, cw * 0.5, ch - Math.round(28 * scale));
 
       const dataUrl = out.toDataURL('image/png');
@@ -730,11 +1011,15 @@
   }
 
   function resetEffects() {
-    fx.nebula = 0.72; fx.meteors = 0.65; fx.wonders = 1.0; fx.orbits = 1.0; fx.trail = 0.35;
+    fx.nebula = 0.72; fx.aurora = 0.95; fx.starrain = 0.85; fx.core = 1.0;
+    fx.meteors = 0.65; fx.wonders = 1.0; fx.orbits = 1.0; fx.trail = 0.35;
     fx.sparkle = 1.0; fx.bokeh = 1.0; fx.musicReact = 0.85;
     fx.showInterval = 10;
     const pairs = [
       ['tuneNebula', 'valNebula', 0.72, v => Math.round(v * 100) + '%'],
+      ['tuneAurora', 'valAurora', 0.95, v => Math.round(v * 100) + '%'],
+      ['tuneStarRain', 'valStarRain', 0.85, v => Math.round(v * 100) + '%'],
+      ['tuneCore', 'valCore', 1.0, v => Math.round(v * 100) + '%'],
       ['tuneMeteors', 'valMeteors', 0.65, v => Math.round(v * 100) + '%'],
       ['tuneWonders', 'valWonders', 1.0, v => Math.round(v * 100) + '%'],
       ['tuneOrbits', 'valOrbits', 1.0, v => Math.round(v * 100) + '%'],
@@ -765,6 +1050,9 @@
   function init() {
     initTabs();
     bindRange('tuneNebula', 'valNebula', 'nebula', v => Math.round(v * 100) + '%');
+    bindRange('tuneAurora', 'valAurora', 'aurora', v => Math.round(v * 100) + '%');
+    bindRange('tuneStarRain', 'valStarRain', 'starrain', v => Math.round(v * 100) + '%');
+    bindRange('tuneCore', 'valCore', 'core', v => Math.round(v * 100) + '%');
     bindRange('tuneMeteors', 'valMeteors', 'meteors', v => Math.round(v * 100) + '%');
     bindRange('tuneWonders', 'valWonders', 'wonders', v => Math.round(v * 100) + '%');
     bindRange('tuneOrbits', 'valOrbits', 'orbits', v => Math.round(v * 100) + '%');
