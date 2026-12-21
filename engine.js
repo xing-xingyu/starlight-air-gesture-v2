@@ -2109,6 +2109,21 @@
       card.style.opacity = (0.18 + 0.82 * depth ** 2.0).toFixed(3);
       card.style.zIndex = Math.round(3000 + back * 1000);
       card.classList.toggle('is-far', depth < 0.46);
+      // 展示「3D 发光粒子字」且未炸开时，让照片温柔退到外围星环暗处，绝不遮挡中央立体文字！
+      if (shape === 'text' && expansion < 0.22) {
+        const keepClear = 1 - clamp(expansion / 0.22, 0, 1);
+        const dx = horizontal / density - width / (2 * density);
+        const dy = vertical / density - center / density;
+        const centerBand = Math.abs(dy) < 115 && Math.abs(dx) < width / (2 * density) * 0.92;
+        if (centerBand) {
+          card.style.opacity = (parseFloat(card.style.opacity) * (1 - 0.90 * keepClear)).toFixed(3);
+          card.style.pointerEvents = keepClear > 0.5 ? 'none' : 'auto';
+        } else {
+          card.style.pointerEvents = 'auto';
+        }
+      } else {
+        card.style.pointerEvents = 'auto';
+      }
       // 6 层真·夹心分配（按归一化 depth 0..1 均匀分三层）：后排照片(z=1) <- 主星海(z=2) <- 中排照片(z=5) <- 夹层星光(z=6) <- 前排主照片(z=8) <- 近景星点(z=9)
       if (layerBack && layerMid && layer) {
         const targetParent = depth < 0.42 ? layerBack : depth < 0.72 ? layerMid : layer;
