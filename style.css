@@ -28,6 +28,8 @@ html, body {
   color: var(--ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   user-select: none;
   -webkit-user-select: none;
 }
@@ -1242,61 +1244,128 @@ body.is-zen .diy-studio {
 
 @media (max-width: 720px) {
   .hud-top {
-    flex-direction: column;
+    flex-direction: row;
+    flex-wrap: nowrap;
     align-items: center;
-    gap: 6px;
-    padding: calc(8px + env(safe-area-inset-top, 0px)) 10px 6px;
+    justify-content: flex-start;
+    gap: 5px;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 10px 4px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    pointer-events: auto;
+  }
+
+  .hud-top::-webkit-scrollbar {
+    display: none;
   }
 
   .brand-pill {
-    white-space: nowrap;
-    flex-shrink: 0;
-    padding: 5px 12px 5px 10px;
-  }
-
-  .brand-copy strong {
-    font-size: 12px;
-    white-space: nowrap;
+    display: none;
   }
 
   .top-actions {
-    width: 100%;
-    justify-content: center;
-    flex-wrap: wrap;
+    width: auto;
+    justify-content: flex-start;
+    flex-wrap: nowrap;
     gap: 5px;
+    flex-shrink: 0;
   }
 
   .top-actions .pill-btn {
     padding: 5px 9px;
-    font-size: 11.5px;
+    font-size: 11px;
+    line-height: 1.2;
     gap: 4px;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .cam-pip {
+    width: 126px;
+    right: 10px;
+    top: calc(50px + env(safe-area-inset-top, 0px));
   }
 
   .custom-banner {
-    top: calc(124px + env(safe-area-inset-top, 0px));
-    width: calc(100vw - 24px);
-    max-width: calc(100vw - 24px);
-    padding: 4px 8px;
+    top: calc(46px + env(safe-area-inset-top, 0px));
+    width: calc(100vw - 20px);
+    max-width: calc(100vw - 20px);
+    padding: 2px 6px;
   }
 
   .custom-banner h1 {
-    font-size: clamp(18px, 5.1vw, 24px);
+    font-size: clamp(17px, 4.8vw, 22px);
     white-space: nowrap;
     letter-spacing: 0.05em;
   }
 
   .custom-banner p {
-    font-size: 12px;
-    margin-top: 4px;
-    line-height: 1.45;
+    font-size: 11.5px;
+    margin-top: 3px;
+    line-height: 1.38;
+  }
+
+  .hud-bottom {
+    padding: 0 10px calc(24px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .dock-shell {
+    padding: 7px 9px;
+    border-radius: 16px;
+    gap: 6px;
+    background: rgba(12, 12, 20, 0.62);
+  }
+
+  .shape-row .chip-btn {
+    padding: 4px 9px;
+    font-size: 11px;
+  }
+
+  .meta-row {
+    padding-top: 6px;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .meta-row::-webkit-scrollbar {
+    display: none;
+  }
+
+  .palette-group {
+    gap: 5px;
+    flex-shrink: 0;
+  }
+
+  .swatch {
+    width: 22px;
+    height: 22px;
+    padding: 2px;
+  }
+
+  .action-group {
+    flex-wrap: nowrap;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+
+  .burst-btn {
+    padding: 4px 10px;
+    font-size: 11px;
+    white-space: nowrap;
   }
 
   .diy-studio {
     left: 10px;
     right: 10px;
     width: auto;
-    top: calc(88px + env(safe-area-inset-top, 0px));
-    bottom: calc(134px + env(safe-area-inset-bottom, 0px));
+    top: calc(50px + env(safe-area-inset-top, 0px));
+    bottom: calc(112px + env(safe-area-inset-bottom, 0px));
   }
 
   .diy-presets-row {
@@ -1305,9 +1374,11 @@ body.is-zen .diy-studio {
 
   .copyright-mark {
     left: 50%;
+    bottom: calc(4px + env(safe-area-inset-bottom, 0px));
     transform: translateX(-50%);
     white-space: nowrap;
-    font-size: 10px;
+    font-size: 9.5px;
+    padding: 2px 8px;
   }
 }
 
@@ -1649,15 +1720,15 @@ body.is-pure .meta-row {
 
 @media (max-width: 720px) {
   .toast-banner {
-    top: calc(122px + env(safe-area-inset-top, 0px));
+    top: calc(50px + env(safe-area-inset-top, 0px));
   }
 
   .tune-panel {
     left: 10px;
     right: 10px;
     width: auto;
-    top: calc(88px + env(safe-area-inset-top, 0px));
-    bottom: calc(144px + env(safe-area-inset-bottom, 0px));
+    top: calc(50px + env(safe-area-inset-top, 0px));
+    bottom: calc(112px + env(safe-area-inset-bottom, 0px));
   }
 }
 
@@ -1915,16 +1986,66 @@ body.is-zen .poetry-stage {
     left: 10px;
     right: 10px;
     width: auto;
-    top: calc(92px + env(safe-area-inset-top, 0px));
-    bottom: calc(144px + env(safe-area-inset-bottom, 0px));
+    top: calc(50px + env(safe-area-inset-top, 0px));
+    bottom: calc(112px + env(safe-area-inset-bottom, 0px));
   }
 
   .poetry-stage {
-    bottom: calc(206px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(112px + env(safe-area-inset-bottom, 0px));
     width: calc(100vw - 20px);
   }
 
   .poetry-card {
-    padding: 10px 13px 8px;
+    padding: 6px 12px 5px;
+    border-radius: 14px;
+    background: linear-gradient(180deg, rgba(8, 9, 18, 0.42), rgba(6, 7, 14, 0.56));
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border-color: rgba(255, 220, 168, 0.18);
+  }
+
+  .poetry-line {
+    font-size: 13px;
+    line-height: 1.45;
+    min-height: 1.45em;
+    letter-spacing: 0.04em;
+  }
+
+  .poetry-bar {
+    margin-top: 4px;
+    padding-top: 4px;
+  }
+
+  .poetry-mini-btn {
+    padding: 2px 7px;
+    font-size: 10.5px;
+  }
+}
+
+@media (max-width: 720px) and (max-height: 660px) {
+  .custom-banner {
+    top: calc(44px + env(safe-area-inset-top, 0px));
+  }
+
+  .custom-banner h1 {
+    font-size: clamp(16px, 4.6vw, 20px);
+  }
+
+  .custom-banner p {
+    font-size: 11px;
+    margin-top: 2px;
+  }
+
+  .poetry-stage {
+    bottom: calc(108px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .poetry-card {
+    padding: 5px 10px 4px;
+  }
+
+  .poetry-line {
+    font-size: 12.2px;
+    line-height: 1.38;
   }
 }

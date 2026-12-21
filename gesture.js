@@ -1,21 +1,19 @@
 (() => {
   'use strict';
   const messages = {
-    idle: '👋 请将手掌移入镜头前（支持单手 / 双手互动）',
-    move: '👋 移动旋转 · 前后推拉缩放',
+    idle: '👋 请将单手移入镜头前 · 移动旋转 / 推拉缩放',
+    move: '👋 单手移动旋转 · 前后推拉缩放',
     open: '🖐️ 张掌 · 繁华星海盛放',
     fist: '✊ 握拳 · 聚拢星光雕塑',
     victory: '✌️ 比耶 · 切换星海造型',
     victoryLocked: '✌️ 已切换造型 · 换个姿势可再切',
     pinch: '👌 捏合 · 隔空抓取照片特写',
-    pinchLocked: '👌 已抓取特写 · 换个姿势可再抓',
-    dual: '⚡ 双手星穹 · 拉开撑爆星海 / 合拢聚星'
+    pinchLocked: '👌 已抓取特写 · 换个姿势可再抓'
   };
 
-  const holds = { open: 95, fist: 100, pinch: 110, victory: 115, move: 140, dual: 165 };
+  const holds = { open: 120, fist: 125, pinch: 130, victory: 135, move: 150 };
   const REARM_HOLD_MS = 350;
-  const DUAL_SPREAD_HOLD_MS = 140;
-  const EXPLODE_COOLDOWN_MS = 280;
+  const EXPLODE_COOLDOWN_MS = 320;
   const palmIndices = [0, 5, 9, 13, 17];
   const test = Object.freeze({ classify, createSession, processFrame, dedupeHands });
   if (typeof window === 'undefined') {
@@ -46,13 +44,13 @@
     [9, 13, 14, 15, 16], [13, 17, 18, 19, 20], [17, 0]
   ];
 
-  // 可调手势参数（支持分栏调参舱实时调节）
+  // 可调手势参数（支持分栏调参舱实时调节；纯单手云台级稳态参数）
   const cfg = {
     sensitivity: 1.0,    // 跟手灵敏度 0.4 ~ 1.8
-    threshold: 0.45,     // 检测置信度阈值 0.25 ~ 0.70（越低暗光越易检出）
+    threshold: 0.60,     // 检测置信度阈值 0.25 ~ 0.70（较高默认阈值过滤背景/衣领误检）
     mirror: true,        // 镜像画面与左右手势
     refPalm: 0.19,       // 校准参考手掌大小（用于前后推拉缩放）
-    frameBudget: 32      // 推理间隔 ms（~30fps 流畅极速）
+    frameBudget: 32      // 推理间隔 ms（~30fps 流畅稳态）
   };
 
   // 离屏 320x240 快照画布：单帧像素缩至 1/4，推理速度翻倍且兼容微信/QQ 内置浏览器
@@ -142,14 +140,8 @@
   }
 
   function dedupeHands(allHands) {
-    if (!allHands?.[1]) return allHands || [];
-    const [a, b] = allHands;
-    const centerDist = Math.hypot(palmCenter(a, 'x') - palmCenter(b, 'x'), palmCenter(a, 'y') - palmCenter(b, 'y'));
-    const palmSum = palmSize(a) + palmSize(b);
-    const meanDist = palmIndices.reduce((sum, i) =>
-      sum + Math.hypot(a[i].x - b[i].x, a[i].y - b[i].y), 0) / palmIndices.length;
-    return centerDist < Math.max(0.115, palmSum * 0.52) || meanDist < Math.max(0.10, palmSum * 0.45)
-      ? [a] : allHands;
+    // 纯单手模式：只保留主手，彻底杜绝双手串检与幽灵重影。
+    return allHands?.[0] ? [allHands[0]] : [];
   }
 
   function classify(points, activeMode) {
@@ -185,23 +177,22 @@
   function createSession() {
     return {
       mode: 'idle', pending: null, since: 0, seen: -Infinity, palmInit: false,
-      dualTarget: null, dualSince: 0, lastExploded: null, lastExplodeAt: -Infinity,
+      smoothPalm: null, lastExploded: null, lastExplodeAt: -Infinity,
       latched: { victory: false, pinch: false },
       nonPoseSince: { victory: null, pinch: null }
     };
   }
 
-  // hands 为 MediaPipe 的 multiHandLandmarks。只修改传入的会话，动作交由浏览器执行。
+  // hands 为 MediaPipe 的 multiHandLandmarks。纯单手模式只取主手，动作交由浏览器执行。
   function processFrame(current, hands, now, options) {
     return advanceFrame(current, dedupeHands(hands), now, options);
   }
 
   function advanceFrame(current, hands, now, { sensitivity = 1, photoFocused = false } = {}) {
-    const mode = !hands?.[0] ? 'idle' : hands[1] ? 'dual' : classify(hands[0], current.mode).mode;
+    const mode = !hands?.[0] ? 'idle' : classify(hands[0], current.mode).mode;
     if (mode !== current.pending) {
       current.pending = mode;
       current.since = now;
-      current.dualTarget = null;
     }
     const held = now - current.since;
     // 只要连续处于非该手势（支持过渡动作如 move -> open / idle 顺滑衔接）满 350ms 才解锁；
@@ -218,14 +209,14 @@
     const previous = current.mode;
     if (mode !== 'idle') current.seen = now;
     if (mode === 'idle') {
-      if (now - current.seen >= 160) current.mode = 'idle';
+      if (now - current.seen >= 180) current.mode = 'idle';
     } else {
-      const holdLimit = mode === 'dual' ? holds.dual : holds[mode] / Math.max(0.55, Math.min(1.5, sensitivity));
+      const holdLimit = holds[mode] / Math.max(0.65, Math.min(1.4, sensitivity));
       // 延后反向切换，持续保持的姿势在冷却结束后仍可触发。张掌关闭特写不受影响。
       const reversing = (mode === 'open' && !photoFocused && current.lastExploded === false) ||
         (mode === 'fist' && current.lastExploded === true);
       if (held >= holdLimit && (!reversing || now - current.lastExplodeAt >= EXPLODE_COOLDOWN_MS)) current.mode = mode;
-      else if (previous === 'idle' || previous === 'dual') current.mode = 'move';
+      else if (previous === 'idle') current.mode = 'move';
     }
 
     const active = current.mode;
@@ -248,30 +239,12 @@
     current.lastExplodeAt = now;
   }
 
-  function handSpread(dx, dy) {
-    const dist = Math.hypot(dx, dy * 0.82);
-    return Math.max(0, Math.min(1.45, (dist - 0.14) / 0.44));
-  }
-
-  function updateDualExplosion(current, a, b, now) {
-    // 用原始间距计时，避免平滑坐标掩盖中途越界。
-    const spread = handSpread(palmCenter(a, 'x') - palmCenter(b, 'x'), palmCenter(a, 'y') - palmCenter(b, 'y'));
-    const target = spread > 0.72 ? true : spread < 0.22 ? false : null;
-    if (target !== current.dualTarget) {
-      current.dualTarget = target;
-      current.dualSince = now;
-    }
-    if (target !== null && now - current.dualSince >= DUAL_SPREAD_HOLD_MS) {
-      setGestureExplosion(current, target, now);
-    }
-  }
-
   function results(current, data) {
     const now = performance.now();
     const allHands = dedupeHands(data.multiHandLandmarks);
     const landmarks = allHands[0];
     const lastSeen = current.seen;
-    // 用原始帧计时，避免坐标平滑把短暂偏离拖长到解锁阈值。旋转和缩放仍用平滑坐标。
+    // 用原始帧计时，避免坐标平滑把短暂偏离拖长到解锁阈值。旋转和缩放采用云台级强平滑。
     const photoFocused = engine?.isPhotoFocused();
     const { mode, action, message } = advanceFrame(current, allHands, now, {
       sensitivity: cfg.sensitivity, photoFocused
@@ -280,56 +253,30 @@
     if (!landmarks) {
       if (mode !== 'idle') return;
       current.points = null;
-      current.points2 = null;
       current.anchor = null;
+      current.smoothPalm = null;
       draw(null);
       engine?.setGestureState({ active: false, dualHand: { active: false } });
       return;
     }
-    const smoothTau = 52 / Math.max(0.4, cfg.sensitivity);
-    const alpha = 1 - Math.exp(-Math.max(10, now - lastSeen) / smoothTau);
-    const smoothHand = (raw, priorList) => raw.map((point, index) => {
-      const prior = priorList?.[index] || point;
+    const dt = Math.max(10, Math.min(120, now - lastSeen));
+    const smoothTau = 118 / Math.max(0.5, Math.min(1.6, cfg.sensitivity));
+    const alpha = 1 - Math.exp(-dt / smoothTau);
+    const points = landmarks.map((point, index) => {
+      const prior = current.points?.[index] || point;
       return {
         x: prior.x + alpha * (point.x - prior.x),
         y: prior.y + alpha * (point.y - prior.y),
         z: (prior.z || 0) + alpha * ((point.z || 0) - (prior.z || 0))
       };
     });
-    const points = smoothHand(landmarks, current.points);
     current.points = points;
-    const points2 = mode === 'dual' && allHands[1] ? smoothHand(allHands[1], current.points2) : null;
-    current.points2 = points2;
-    draw(points2 ? [points, points2] : [points]);
+    draw([points]);
 
-    // ⚡ 双手互动模式（致敬并超越 NEBULA-HAND：双掌能量光桥 + 拉开无缝撑爆星海！）
-    if (points2) {
-      const hx1 = palmCenter(points, 'x'), hy1 = palmCenter(points, 'y');
-      const hx2 = palmCenter(points2, 'x'), hy2 = palmCenter(points2, 'y');
-      const sx1 = cfg.mirror ? 1 - hx1 : hx1;
-      const sx2 = cfg.mirror ? 1 - hx2 : hx2;
-      const spread = handSpread(sx2 - sx1, hy2 - hy1);
-      const midX = (hx1 + hx2) * 0.5, midY = (hy1 + hy2) * 0.5;
-      if (!current.anchor) current.anchor = { horizontal: midX, vertical: midY };
-      const dir = cfg.mirror ? 1 : -1;
-      updateDualExplosion(current, allHands[0], allHands[1], now);
-      engine?.setGestureState({
-        active: true,
-        rotX: (midY - current.anchor.vertical) * 2.8 * cfg.sensitivity,
-        rotY: dir * (current.anchor.horizontal - midX) * Math.PI * 2.6 * cfg.sensitivity,
-        zoom: 0.78 + spread * 0.78,
-        spread,
-        dualHand: { active: true, x1: sx1, y1: hy1, x2: sx2, y2: hy2, spread }
-      });
-      return;
-    }
-
-    // 双手同时入镜时，等确认后用双掌中点建立旋转基准，避免视角从第一只手跳到中点。
-    if (allHands[1] && !current.anchor) {
-      engine?.setGestureState({ active: false, dualHand: { active: false } });
-      return;
-    }
-    const palm = palmSize(points);
+    const rawPalm = palmSize(points);
+    const palmAlpha = 1 - Math.exp(-dt / 220);
+    current.smoothPalm = current.smoothPalm === null ? rawPalm : current.smoothPalm + palmAlpha * (rawPalm - current.smoothPalm);
+    const palm = current.smoothPalm;
     lastPalmSize = palm;
     if (!current.palmInit) {
       cfg.refPalm = Math.max(0.08, Math.min(0.42, palm));
@@ -348,14 +295,14 @@
     const horizontal = palmCenter(points, 'x'), vertical = palmCenter(points, 'y');
     if (!current.anchor) current.anchor = { horizontal, vertical };
     const dir = cfg.mirror ? 1 : -1;
-    const depthRatio = Math.max(0.55, Math.min(2.1, palm / Math.max(0.06, cfg.refPalm)));
-    const zoom = 1 + (depthRatio - 1) * 0.72 * cfg.sensitivity;
+    const depthRatio = Math.max(0.68, Math.min(1.65, palm / Math.max(0.06, cfg.refPalm)));
+    const zoom = 1 + (depthRatio - 1) * 0.42 * cfg.sensitivity;
 
     engine?.setGestureState({
       active: true,
-      rotX: (vertical - current.anchor.vertical) * 3.4 * cfg.sensitivity,
-      rotY: dir * (current.anchor.horizontal - horizontal) * Math.PI * 3.0 * cfg.sensitivity,
-      zoom: Math.max(0.55, Math.min(2.15, zoom)),
+      rotX: (vertical - current.anchor.vertical) * 1.85 * cfg.sensitivity,
+      rotY: dir * (current.anchor.horizontal - horizontal) * Math.PI * 1.85 * cfg.sensitivity,
+      zoom: Math.max(0.72, Math.min(1.65, zoom)),
       dualHand: { active: false }
     });
   }
@@ -476,7 +423,7 @@
         const model = new Hands({ locateFile: file => src.base + file });
         current.model = model;
         model.setOptions({
-          maxNumHands: 2,
+          maxNumHands: 1,
           modelComplexity: 0,
           minDetectionConfidence: cfg.threshold,
           minTrackingConfidence: cfg.threshold
@@ -528,7 +475,7 @@
   }
 
   function reset() {
-    setOptions({ sensitivity: 1.0, threshold: 0.45, mirror: true });
+    setOptions({ sensitivity: 1.0, threshold: 0.60, mirror: true });
     cfg.refPalm = 0.19;
     if (session) session.anchor = null;
   }
