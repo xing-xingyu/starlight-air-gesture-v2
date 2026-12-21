@@ -12,9 +12,12 @@
     dual: '⚡ 双手星穹 · 拉开撑爆星海 / 合拢聚星'
   };
 
-  const holds = { open: 95, fist: 100, pinch: 110, victory: 115, move: 140 };
+  const holds = { open: 95, fist: 100, pinch: 110, victory: 115, move: 140, dual: 165 };
   const REARM_HOLD_MS = 350;
-  const test = Object.freeze({ classify, createSession, processFrame });
+  const DUAL_SPREAD_HOLD_MS = 140;
+  const EXPLODE_COOLDOWN_MS = 280;
+  const palmIndices = [0, 5, 9, 13, 17];
+  const test = Object.freeze({ classify, createSession, processFrame, dedupeHands });
   if (typeof window === 'undefined') {
     if (typeof module !== 'undefined') module.exports = test;
     return;
@@ -134,6 +137,21 @@
     return Math.max(0.001, (pointDistance(points[0], points[9]) + pointDistance(points[5], points[17])) / 2);
   }
 
+  function palmCenter(points, axis) {
+    return palmIndices.reduce((sum, i) => sum + points[i][axis], 0) / palmIndices.length;
+  }
+
+  function dedupeHands(allHands) {
+    if (!allHands?.[1]) return allHands || [];
+    const [a, b] = allHands;
+    const centerDist = Math.hypot(palmCenter(a, 'x') - palmCenter(b, 'x'), palmCenter(a, 'y') - palmCenter(b, 'y'));
+    const palmSum = palmSize(a) + palmSize(b);
+    const meanDist = palmIndices.reduce((sum, i) =>
+      sum + Math.hypot(a[i].x - b[i].x, a[i].y - b[i].y), 0) / palmIndices.length;
+    return centerDist < Math.max(0.115, palmSum * 0.52) || meanDist < Math.max(0.10, palmSum * 0.45)
+      ? [a] : allHands;
+  }
+
   function classify(points, activeMode) {
     const distance = (a, b) => pointDistance(points[a], points[b]);
     const palm = palmSize(points);
@@ -167,17 +185,23 @@
   function createSession() {
     return {
       mode: 'idle', pending: null, since: 0, seen: -Infinity, palmInit: false,
+      dualTarget: null, dualSince: 0, lastExploded: null, lastExplodeAt: -Infinity,
       latched: { victory: false, pinch: false },
       nonPoseSince: { victory: null, pinch: null }
     };
   }
 
   // hands 为 MediaPipe 的 multiHandLandmarks。只修改传入的会话，动作交由浏览器执行。
-  function processFrame(current, hands, now, { sensitivity = 1, photoFocused = false } = {}) {
+  function processFrame(current, hands, now, options) {
+    return advanceFrame(current, dedupeHands(hands), now, options);
+  }
+
+  function advanceFrame(current, hands, now, { sensitivity = 1, photoFocused = false } = {}) {
     const mode = !hands?.[0] ? 'idle' : hands[1] ? 'dual' : classify(hands[0], current.mode).mode;
     if (mode !== current.pending) {
       current.pending = mode;
       current.since = now;
+      current.dualTarget = null;
     }
     const held = now - current.since;
     // 只要连续处于非该手势（支持过渡动作如 move -> open / idle 顺滑衔接）满 350ms 才解锁；
@@ -195,11 +219,12 @@
     if (mode !== 'idle') current.seen = now;
     if (mode === 'idle') {
       if (now - current.seen >= 160) current.mode = 'idle';
-    } else if (mode === 'dual') {
-      current.mode = 'dual';
     } else {
-      const holdLimit = holds[mode] / Math.max(0.55, Math.min(1.5, sensitivity));
-      if (held >= holdLimit) current.mode = mode;
+      const holdLimit = mode === 'dual' ? holds.dual : holds[mode] / Math.max(0.55, Math.min(1.5, sensitivity));
+      // 延后反向切换，持续保持的姿势在冷却结束后仍可触发。张掌关闭特写不受影响。
+      const reversing = (mode === 'open' && !photoFocused && current.lastExploded === false) ||
+        (mode === 'fist' && current.lastExploded === true);
+      if (held >= holdLimit && (!reversing || now - current.lastExplodeAt >= EXPLODE_COOLDOWN_MS)) current.mode = mode;
       else if (previous === 'idle' || previous === 'dual') current.mode = 'move';
     }
 
@@ -216,14 +241,39 @@
     return { mode: active, action, message };
   }
 
+  function setGestureExplosion(current, enabled, now) {
+    if (!engine || (engine.isExploded?.() ?? current.lastExploded) === enabled) return;
+    engine.setExploded(enabled);
+    current.lastExploded = enabled;
+    current.lastExplodeAt = now;
+  }
+
+  function handSpread(dx, dy) {
+    const dist = Math.hypot(dx, dy * 0.82);
+    return Math.max(0, Math.min(1.45, (dist - 0.14) / 0.44));
+  }
+
+  function updateDualExplosion(current, a, b, now) {
+    // 用原始间距计时，避免平滑坐标掩盖中途越界。
+    const spread = handSpread(palmCenter(a, 'x') - palmCenter(b, 'x'), palmCenter(a, 'y') - palmCenter(b, 'y'));
+    const target = spread > 0.72 ? true : spread < 0.22 ? false : null;
+    if (target !== current.dualTarget) {
+      current.dualTarget = target;
+      current.dualSince = now;
+    }
+    if (target !== null && now - current.dualSince >= DUAL_SPREAD_HOLD_MS) {
+      setGestureExplosion(current, target, now);
+    }
+  }
+
   function results(current, data) {
     const now = performance.now();
-    const allHands = data.multiHandLandmarks || [];
+    const allHands = dedupeHands(data.multiHandLandmarks);
     const landmarks = allHands[0];
     const lastSeen = current.seen;
     // 用原始帧计时，避免坐标平滑把短暂偏离拖长到解锁阈值。旋转和缩放仍用平滑坐标。
     const photoFocused = engine?.isPhotoFocused();
-    const { mode, action, message } = processFrame(current, allHands, now, {
+    const { mode, action, message } = advanceFrame(current, allHands, now, {
       sensitivity: cfg.sensitivity, photoFocused
     });
     if (badge && badge.textContent !== message) badge.textContent = message;
@@ -248,11 +298,9 @@
     });
     const points = smoothHand(landmarks, current.points);
     current.points = points;
-    const points2 = allHands[1] ? smoothHand(allHands[1], current.points2) : null;
+    const points2 = mode === 'dual' && allHands[1] ? smoothHand(allHands[1], current.points2) : null;
     current.points2 = points2;
     draw(points2 ? [points, points2] : [points]);
-
-    const palmCenter = (pts, axis) => [0, 5, 9, 13, 17].reduce((sum, i) => sum + pts[i][axis], 0) / 5;
 
     // ⚡ 双手互动模式（致敬并超越 NEBULA-HAND：双掌能量光桥 + 拉开无缝撑爆星海！）
     if (points2) {
@@ -260,13 +308,11 @@
       const hx2 = palmCenter(points2, 'x'), hy2 = palmCenter(points2, 'y');
       const sx1 = cfg.mirror ? 1 - hx1 : hx1;
       const sx2 = cfg.mirror ? 1 - hx2 : hx2;
-      const dist = Math.hypot(sx2 - sx1, (hy2 - hy1) * 0.82);
-      const spread = Math.max(0, Math.min(1.45, (dist - 0.14) / 0.44));
+      const spread = handSpread(sx2 - sx1, hy2 - hy1);
       const midX = (hx1 + hx2) * 0.5, midY = (hy1 + hy2) * 0.5;
       if (!current.anchor) current.anchor = { horizontal: midX, vertical: midY };
       const dir = cfg.mirror ? 1 : -1;
-      if (spread > 0.72) engine?.setExploded(true);
-      else if (spread < 0.22) engine?.setExploded(false);
+      updateDualExplosion(current, allHands[0], allHands[1], now);
       engine?.setGestureState({
         active: true,
         rotX: (midY - current.anchor.vertical) * 2.8 * cfg.sensitivity,
@@ -278,6 +324,11 @@
       return;
     }
 
+    // 双手同时入镜时，等确认后用双掌中点建立旋转基准，避免视角从第一只手跳到中点。
+    if (allHands[1] && !current.anchor) {
+      engine?.setGestureState({ active: false, dualHand: { active: false } });
+      return;
+    }
     const palm = palmSize(points);
     lastPalmSize = palm;
     if (!current.palmInit) {
@@ -287,10 +338,10 @@
 
     if (action === 'open') {
       if (photoFocused) engine.releasePhoto();
-      else engine?.setExploded(true);
+      else setGestureExplosion(current, true, now);
     } else if (action === 'fist') {
       engine?.releasePhoto();
-      engine?.setExploded(false);
+      setGestureExplosion(current, false, now);
     } else if (action === 'pinch') engine?.grabFrontPhoto();
     else if (action === 'victory') engine?.nextShape();
 

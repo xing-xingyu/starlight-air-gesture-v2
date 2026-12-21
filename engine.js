@@ -1207,9 +1207,14 @@
     for (const delay of [0, 0.105]) {
       const age = clamp((burst - delay) / 1.15, 0, 1);
       const radius = 3.25 * (1 - (1 - age) ** 2);
+      const scatter = 0.14 * (0.3 + age);
+      const alpha = age ? (1 - age) ** 2.3 * 0.44 : 0;
       for (let step = 0; step < ringSteps; step++) {
-        const phase = tau * step / ringSteps;
-        emit(radius * cos(phase), radius * sin(phase), delay ? 6 : 10, age ? (1 - age) ** 2 : 0);
+        // 复用每颗星尘的固定种子，波纹扩散时不逐帧重新抖动。
+        const seed = seeds[offset / 4];
+        const phase = tau * step / ringSteps + (seed * 37 % 1 - 0.5) * 0.016;
+        const r = radius + (2 * seed - 1) * scatter;
+        emit(r * cos(phase), r * sin(phase), delay ? 3.2 : 4.6, alpha);
       }
     }
   }
@@ -2155,8 +2160,21 @@
     if (!isPhotoFocused()) previousFocus = document.activeElement;
     focused = (index % photos.length + photos.length) % photos.length;
     const photo = photos[focused];
-    assign('pfImg', 'src', photo.src);
-    assign('pfImg', 'alt', photo.title || '');
+    const image = byId('pfImg');
+    if (image) {
+      image.alt = photo.title || '';
+      if (image.getAttribute('src') !== photo.src || (image.complete && !image.naturalWidth)) {
+        image.style.opacity = '0';
+        const reveal = () => {
+          if (image.getAttribute('src') !== photo.src || !image.complete || !image.naturalWidth) return;
+          image.style.opacity = '1';
+          image.onload = null;
+        };
+        image.onload = reveal;
+        image.src = photo.src;
+        reveal();
+      }
+    }
     assign('pfTitle', 'textContent', photo.title || '');
     assign('pfDesc', 'textContent', photo.caption || '');
     assign('pfBadge', 'textContent', `✨ 星海胶片 · ${focused + 1} / ${photos.length}`);
@@ -2274,7 +2292,8 @@
   }
   const toggleExploded = () => setExploded(!exploded);
   window.StarlightEngine = {
-    setExploded, toggleExploded, grabFrontPhoto, releasePhoto, openPhotoAt, isPhotoFocused, setAlbum, setCustomPhotos, toggleSound,
+    setExploded, toggleExploded, isExploded: () => exploded,
+    grabFrontPhoto, releasePhoto, openPhotoAt, isPhotoFocused, setAlbum, setCustomPhotos, toggleSound,
     setParams, setDensity, setBackground, resetTuning, resetView,
     setParticleText, getParticleText: () => particleText,
     setQualityTier, getQualityTier: () => qualityTier,
