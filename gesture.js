@@ -1,5 +1,25 @@
 (() => {
   'use strict';
+  const messages = {
+    idle: '👋 请将手掌移入镜头前（支持单手 / 双手互动）',
+    move: '👋 移动旋转 · 前后推拉缩放',
+    open: '🖐️ 张掌 · 繁华星海盛放',
+    fist: '✊ 握拳 · 聚拢星光雕塑',
+    victory: '✌️ 比耶 · 切换星海造型',
+    victoryLocked: '✌️ 已切换造型 · 换个姿势可再切',
+    pinch: '👌 捏合 · 隔空抓取照片特写',
+    pinchLocked: '👌 已抓取特写 · 换个姿势可再抓',
+    dual: '⚡ 双手星穹 · 拉开撑爆星海 / 合拢聚星'
+  };
+
+  const holds = { open: 95, fist: 100, pinch: 110, victory: 115, move: 140 };
+  const REARM_HOLD_MS = 350;
+  const test = Object.freeze({ classify, createSession, processFrame });
+  if (typeof window === 'undefined') {
+    if (typeof module !== 'undefined') module.exports = test;
+    return;
+  }
+
   const engine = window.StarlightEngine;
   const byId = id => document.getElementById(id);
   const button = byId('cameraBtn');
@@ -18,23 +38,10 @@
     { name: '兜底线路', base: 'https://unpkg.com/@mediapipe/hands@0.4.1675469240/' }
   ];
 
-  const messages = {
-    idle: '👋 请将手掌移入镜头前（支持单手 / 双手互动）',
-    move: '👋 移动旋转 · 前后推拉缩放',
-    open: '🖐️ 张掌 · 繁华星海盛放',
-    fist: '✊ 握拳 · 聚拢星光雕塑',
-    victory: '✌️ 比耶 · 切换星海造型',
-    pinch: '👌 捏合 · 隔空抓取照片特写',
-    dual: '⚡ 双手星穹 · 拉开撑爆星海 / 合拢聚星'
-  };
-
   const paths = [
     [0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [5, 9, 10, 11, 12],
     [9, 13, 14, 15, 16], [13, 17, 18, 19, 20], [17, 0]
   ];
-
-  // 极速防抖响应（较原版 240ms 压缩至 95~115ms，抬手即动！）
-  const holds = { open: 95, fist: 100, pinch: 110, victory: 115, move: 45 };
 
   // 可调手势参数（支持分栏调参舱实时调节）
   const cfg = {
@@ -119,47 +126,118 @@
     });
   }
 
-  function classify(points, previous) {
-    const aspect = 240 / 320;
-    const distance = (a, b) => {
-      const s = points[a], e = points[b];
-      return Math.hypot(s.x - e.x, (s.y - e.y) * aspect, (s.z - e.z) * 0.65);
-    };
-    const palm = Math.max(0.001, (distance(0, 9) + distance(5, 17)) / 2);
-    const fingers = [8, 12, 16, 20].map(tip =>
-      distance(tip, 0) > distance(tip - 2, 0) + 0.15 * palm &&
-      distance(tip, tip - 3) > 1.32 * distance(tip - 2, tip - 3));
+  function pointDistance(a, b) {
+    return Math.hypot(a.x - b.x, (a.y - b.y) * (240 / 320), ((a.z ?? 0) - (b.z ?? 0)) * 0.65);
+  }
+
+  function palmSize(points) {
+    return Math.max(0.001, (pointDistance(points[0], points[9]) + pointDistance(points[5], points[17])) / 2);
+  }
+
+  function classify(points, activeMode) {
+    const distance = (a, b) => pointDistance(points[a], points[b]);
+    const palm = palmSize(points);
+    const victory = activeMode === 'victory', pinch = activeMode === 'pinch';
+    const open = activeMode === 'open', fist = activeMode === 'fist';
+    // 维持已伸直的手指用较宽阈值，已弯曲的手指需明显伸直才退出。
+    const extended = (tip, reach, ratio) =>
+      distance(tip, 0) > distance(tip - 2, 0) + reach * palm &&
+      distance(tip, tip - 3) > ratio * distance(tip - 2, tip - 3);
+    const fingers = [8, 12, 16, 20].map(tip => {
+      if (open || (victory && tip <= 12)) return extended(tip, 0.10, 1.22);
+      if (fist || victory) return extended(tip, 0.20, 1.42);
+      return extended(tip, 0.15, 1.32);
+    });
     const [index, middle, ring, pinky] = fingers;
-    const thumb = distance(4, 17) > distance(3, 17) + palm * 0.08 && distance(4, 5) > palm * 0.45;
-    const total = fingers.filter(Boolean).length + Number(thumb);
+    const thumb = distance(4, 17) > distance(3, 17) + palm * (open ? 0.04 : 0.08) &&
+      distance(4, 5) > palm * (open ? 0.38 : 0.45);
     const gap = distance(4, 8) / palm;
+    const isVictory = index && middle && !ring && !pinky && gap > (victory ? 0.30 : 0.38);
+    const isPinch = gap < (pinch ? 0.48 : 0.34) &&
+      (middle || ring || pinky || distance(8, 0) > palm * 1.1);
+    // 两种手势的阈值重叠时优先保持当前手势。
     let mode = 'move';
-    if (gap < (previous === 'pinch' ? 0.48 : 0.34) &&
-      (middle || ring || pinky || distance(8, 0) > palm * 1.1)) mode = 'pinch';
-    else if (index && middle && !ring && !pinky && !thumb) mode = 'victory';
-    else if (total >= 5) mode = 'open';
+    if (isVictory && !(pinch && isPinch)) mode = 'victory';
+    else if (isPinch) mode = 'pinch';
+    else if (index && middle && ring && pinky && thumb) mode = 'open';
     else if (!index && !middle && !ring && !pinky) mode = 'fist';
     return { mode, palm };
+  }
+
+  function createSession() {
+    return {
+      mode: 'idle', pending: null, since: 0, seen: -Infinity, palmInit: false,
+      latched: { victory: false, pinch: false },
+      nonPoseSince: { victory: null, pinch: null }
+    };
+  }
+
+  // hands 为 MediaPipe 的 multiHandLandmarks。只修改传入的会话，动作交由浏览器执行。
+  function processFrame(current, hands, now, { sensitivity = 1, photoFocused = false } = {}) {
+    const mode = !hands?.[0] ? 'idle' : hands[1] ? 'dual' : classify(hands[0], current.mode).mode;
+    if (mode !== current.pending) {
+      current.pending = mode;
+      current.since = now;
+    }
+    const held = now - current.since;
+    // 只要连续处于非该手势（支持过渡动作如 move -> open / idle 顺滑衔接）满 350ms 才解锁；
+    // 中途只要回到该手势就清零计时，防止多次短暂抖动累加误解锁。
+    for (const key of ['victory', 'pinch']) {
+      if (mode === key) {
+        current.nonPoseSince[key] = null;
+      } else {
+        if (current.nonPoseSince[key] === null) current.nonPoseSince[key] = now;
+        if (now - current.nonPoseSince[key] >= REARM_HOLD_MS) current.latched[key] = false;
+      }
+    }
+
+    const previous = current.mode;
+    if (mode !== 'idle') current.seen = now;
+    if (mode === 'idle') {
+      if (now - current.seen >= 160) current.mode = 'idle';
+    } else if (mode === 'dual') {
+      current.mode = 'dual';
+    } else {
+      const holdLimit = holds[mode] / Math.max(0.55, Math.min(1.5, sensitivity));
+      if (held >= holdLimit) current.mode = mode;
+      else if (previous === 'idle' || previous === 'dual') current.mode = 'move';
+    }
+
+    const active = current.mode;
+    let action = null;
+    if (active !== previous && !current.latched[active]) {
+      if (active === 'open' || active === 'fist') action = active;
+      else if (active === 'victory' || (active === 'pinch' && !photoFocused)) {
+        current.latched[active] = true;
+        action = active;
+      }
+    }
+    const message = messages[current.latched[active] ? active + 'Locked' : active];
+    return { mode: active, action, message };
   }
 
   function results(current, data) {
     const now = performance.now();
     const allHands = data.multiHandLandmarks || [];
     const landmarks = allHands[0];
+    const lastSeen = current.seen;
+    // 用原始帧计时，避免坐标平滑把短暂偏离拖长到解锁阈值。旋转和缩放仍用平滑坐标。
+    const photoFocused = engine?.isPhotoFocused();
+    const { mode, action, message } = processFrame(current, allHands, now, {
+      sensitivity: cfg.sensitivity, photoFocused
+    });
+    if (badge && badge.textContent !== message) badge.textContent = message;
     if (!landmarks) {
-      if (current.points && now - current.seen < 160) return;
+      if (mode !== 'idle') return;
       current.points = null;
       current.points2 = null;
       current.anchor = null;
-      current.mode = current.pending = 'idle';
       draw(null);
-      if (badge && badge.textContent !== messages.idle) badge.textContent = messages.idle;
       engine?.setGestureState({ active: false, dualHand: { active: false } });
       return;
     }
     const smoothTau = 52 / Math.max(0.4, cfg.sensitivity);
-    const alpha = 1 - Math.exp(-Math.max(10, now - current.seen) / smoothTau);
-    current.seen = now;
+    const alpha = 1 - Math.exp(-Math.max(10, now - lastSeen) / smoothTau);
     const smoothHand = (raw, priorList) => raw.map((point, index) => {
       const prior = priorList?.[index] || point;
       return {
@@ -189,8 +267,6 @@
       const dir = cfg.mirror ? 1 : -1;
       if (spread > 0.72) engine?.setExploded(true);
       else if (spread < 0.22) engine?.setExploded(false);
-      current.mode = 'dual';
-      if (badge && badge.textContent !== messages.dual) badge.textContent = messages.dual;
       engine?.setGestureState({
         active: true,
         rotX: (midY - current.anchor.vertical) * 2.8 * cfg.sensitivity,
@@ -202,38 +278,22 @@
       return;
     }
 
-    const { mode, palm } = classify(points, current.pending);
+    const palm = palmSize(points);
     lastPalmSize = palm;
     if (!current.palmInit) {
       cfg.refPalm = Math.max(0.08, Math.min(0.42, palm));
       current.palmInit = true;
     }
 
-    if (mode !== current.pending) {
-      current.pending = mode;
-      current.since = now;
-    }
-    if (current.mode === 'idle' || current.mode === 'dual') current.mode = 'move';
-    const holdLimit = holds[mode] / Math.max(0.55, Math.min(1.5, cfg.sensitivity));
-    if (current.mode !== mode && now - current.since >= holdLimit) {
-      current.mode = mode;
-      if (mode === 'open') {
-        if (engine?.isPhotoFocused()) engine.releasePhoto();
-        else engine?.setExploded(true);
-      } else if (mode === 'fist') {
-        engine?.releasePhoto();
-        engine?.setExploded(false);
-      } else if (mode === 'pinch' && !engine?.isPhotoFocused() && now - current.lastGrab >= 950) {
-        current.lastGrab = now;
-        engine?.grabFrontPhoto();
-      } else if (mode === 'victory' && now - current.lastSwitch >= 1150) {
-        current.lastSwitch = now;
-        engine?.nextShape();
-      }
-    }
+    if (action === 'open') {
+      if (photoFocused) engine.releasePhoto();
+      else engine?.setExploded(true);
+    } else if (action === 'fist') {
+      engine?.releasePhoto();
+      engine?.setExploded(false);
+    } else if (action === 'pinch') engine?.grabFrontPhoto();
+    else if (action === 'victory') engine?.nextShape();
 
-    const active = current.mode;
-    if (badge && badge.textContent !== messages[active]) badge.textContent = messages[active];
     const horizontal = palmCenter(points, 'x'), vertical = palmCenter(points, 'y');
     if (!current.anchor) current.anchor = { horizontal, vertical };
     const dir = cfg.mirror ? 1 : -1;
@@ -330,7 +390,7 @@
     if (!window.isSecureContext) return engine?.showToast('请使用 HTTPS 或 localhost 开启摄像头');
     if (!navigator.mediaDevices?.getUserMedia) return engine?.showToast('浏览器不支持摄像头，可继续触屏或鼠标游玩');
     if (button && label && !button.dataset.defaultLabel) button.dataset.defaultLabel = label.textContent;
-    const current = { mode: 'idle', seen: 0, lastGrab: -Infinity, lastSwitch: -Infinity, palmInit: false };
+    const current = createSession();
     session = current;
     if (label) label.textContent = '极速启动中…';
     button?.setAttribute('aria-pressed', 'true');
@@ -446,6 +506,7 @@
   byId('tuneCalibrateBtn')?.addEventListener('click', calibrate);
 
   window.StarlightGesture = { start, stop: () => stop(session), setOptions, calibrate, reset, isActive: () => Boolean(session) };
+  Object.defineProperty(window.StarlightGesture, '_test', { value: test });
 
   button?.addEventListener('click', () => session ? stop(session) : start());
   window.addEventListener('pagehide', () => stop(session));
